@@ -1,0 +1,23 @@
+CREATE TABLE `fusion_watches` (
+	`id` text PRIMARY KEY NOT NULL,
+	`symbol` text NOT NULL,
+	`direction` text NOT NULL,
+	`entry` real NOT NULL,
+	`stop` real NOT NULL,
+	`breakeven` real,
+	`support` real,
+	`resistance` real,
+	`window` integer NOT NULL,
+	`atr_abs` real NOT NULL,
+	`investment` real,
+	`quantity` real,
+	`leverage` real,
+	`filled` integer DEFAULT 0 NOT NULL,
+	`ended` integer DEFAULT 0 NOT NULL,
+	`source` text DEFAULT 'manual' NOT NULL,
+	`check_id` text,
+	`analysis_time` integer NOT NULL,
+	`started_at` integer NOT NULL,
+	`ended_at` integer,
+	`analysis_json` text
+);

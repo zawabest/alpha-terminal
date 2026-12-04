@@ -1,0 +1,78 @@
+# 投研终端统一库：只收项目路径，其余一律不收
+/*
+!/workspace/
+!/hooks/
+!/alpha-terminal/
+!/.gitignore
+!/README.md
+
+/workspace/*
+!/workspace/ts-spaces/
+!/workspace/goals/
+
+/workspace/goals/*
+!/workspace/goals/goal/
+
+/workspace/goals/goal/*
+!/workspace/goals/goal/files/
+!/workspace/goals/goal/crons/
+# cron 定义副本：只收在用的 daily/hourly/weekly，runonce 历史件不入 git
+/workspace/goals/goal/crons/runonce/
+
+/hooks/*
+!/hooks/scripts/
+!/hooks/definitions/
+
+# 空间内部：依赖、构建产物、诊断、线上数据、审计
+**/node_modules/
+**/.space-build/
+**/.space-build-*/
+**/.bun-cache/
+**/client/dist/
+**/client/dist-*/
+**/server/dist/
+**/.harness/
+**/app.db
+**/app.db-*
+**/audits/
+**/blobs/
+**/backups/
+# tsc 增量产物（本地类型检查生成，不入库存）
+**/.tsbuildinfo*
+# Python 编译产物（py_compile 生成，不入库存）
+**/__pycache__/
+# 密钥与凭证文件名：全局拦截，allowlist 目录里也不许进
+**/.env*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*credentials*
+**/id_rsa*
+
+# 运行时数据文档：开发期数据流说明，内嵌真实拉取数据，不入库存
+**/DATA-PLAN.md
+# 研究数据表：拉取的真实数据内容，不入库存
+/workspace/goals/goal/files/cpi-scenario-table/
+/workspace/goals/goal/files/five-state-data-center-moratorium-table/
+
+# 非投研终端空间：音乐播放器与薅羊毛不属投研终端，不入库存
+/workspace/ts-spaces/gdyin-le-tai-wang-luo-bo-fang-qi/
+/workspace/ts-spaces/hao-yang-mao-kong-jian/
+
+# Asendia 物流 hook：已停用，与投研终端无关，不入库存
+/hooks/definitions/asendia-ahoy14suxfh4.json
+/hooks/scripts/asendia_ahoy14suxfh4.sh
+
+# 非投研终端定时任务：推荐算法落地每日检查、超短线备份包周邮不是投研终端
+# 两个空间+三个旁聊的框架内容，不入库存（定时任务本身照常在系统里跑）
+/workspace/goals/goal/crons/daily/recsys-landing-daily-check__daily@08:30:00.md
+/workspace/goals/goal/crons/weekly/weekly-trading-system-backup__weekly@Sun-09:00:00.md
+
+# BTC 专用 hook：投研终端是标的无关的，BTC 只是一种可选标的，不做 BTC 专属操作；这三个一次性/单标的 hook 不入库存
+/hooks/definitions/btc-15m-low.json
+/hooks/definitions/btc-below-77141.json
+/hooks/definitions/btc-trigger-watch-tonight.json
+/hooks/scripts/btc_15m_low.sh
+/hooks/scripts/btc_below_77141.sh
+/hooks/scripts/btc_trigger_watch.sh

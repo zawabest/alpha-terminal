@@ -1,0 +1,200 @@
+/* Web-font slot: uncomment the line below and put your font there. A web-font
+   @import must come before the Tailwind import — an @import placed after any
+   other rule is a build error, and it is reported against a line number in the
+   expanded Tailwind output, far past the end of this file, so the message
+   cannot point you at the mistake. */
+/* @import url('https://fonts.googleapis.com/css2?family=Your+Font:wght@400..700&display=swap'); */
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 40px;
+  --text-5xl: 48px;
+  --text-5xl--line-height: 52px;
+}
+
+:root {
+  /* 配色与原「投研终端｜开仓辅助」完全一致（2026-12-04 用户定版）：
+     浅色为默认（暖灰底 #f3f4f1、白卡、金色点缀），深色跟随系统
+     （近黑底 #0b0d0c），不再用此前的蓝调深蓝配色。 */
+  color-scheme: light dark;
+  --bg: #f3f4f1;
+  --surface: #ffffff;
+  --surface-alt: #eef0ea;
+  --text: #171a16;
+  --dim: #6b7268;
+  --border: #dcded4;
+  --accent: #b97e10;
+  /* iOS UISegmentedControl（浅色）：轨道用 systemFill 半透明灰，
+     选中段是浮起的白胶囊。 */
+  --seg-track: rgb(118 118 128 / 0.12);
+  --seg-selected: #ffffff;
+  --good: #0d8a5f;
+  --bad: #d92d20;
+  --radius: 12px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface-alt);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b0d0c;
+    --surface: #141714;
+    --surface-alt: #1b1e1a;
+    --text: #eceee9;
+    --dim: #9aa294;
+    --border: #262a24;
+    --accent: #f0b90b;
+    /* iOS UISegmentedControl（深色）：轨道用 systemFill 半透明灰，
+       选中段是浮起的中灰胶囊。 */
+    --seg-track: rgb(118 118 128 / 0.24);
+    --seg-selected: #636366;
+    --good: #2ebd85;
+    --bad: #f6465d;
+  }
+}
+
+/* 监控卡片趋势小图标的呼吸灯（只动图标，价格数字不动）：一个完整的
+   呼吸周期约 1.8 秒（2026-12-03 用户定版，与信号监控空间一致）。
+   图标结构照信号监控空间的老实写法（固定尺寸 SVG、正常 viewBox、
+   不用负 margin、不靠溢出）：画布 30×30，箭头按信号监控的渲染尺寸
+   居中画。此前 51px 大画布＋负 margin 的写法在真机 WebView 里把
+   图标压成近一个像素，已彻底弃用。
+   光晕的质感（2026-12-03 晚用户定版）：雾朦朦的泛光、像小灯一样
+   晕开。实现见 App.tsx 的 GlowGlyph：箭头路径的宽描边整层过一道
+   静态 SVG 高斯模糊（feGaussianBlur），描边轮廓被彻底化开、只剩
+   以箭头为芯向外渐晕消失的雾团。不要用 CSS filter 动画
+   （drop-shadow 动画在真机 WebView 里不重绘阴影的前科）；不要画
+   圆、圆环、圆盘或径向渐变（手机上读成多余的小圆圈）；不要叠未
+   模糊的宽描边（顺箭头描出的硬边、没有雾感，用户原话）。颜色取
+   图标自己的 currentColor（涨绿、跌红、横盘蓝、波动黄）。
+   两条动画同周期同相位：
+   - .price-heartbeat 挂在图标外层 span 上，只动 opacity：0 → 1 →
+     0，linear 保证涨落速度全程均匀、无停顿；最暗端透明度归零，
+     图标连同光晕彻底看不见（不是压成黑色）。
+   - .icon-glow 挂在 SVG 内的光晕层 <g> 上，动 opacity＋scale：
+     雾团随呼吸明暗（0.35 → 1 → 0.35）的同时由小变大再收回
+     （0.86 → 1.04，用户此前定版「光晕随亮度由小变大再收回」，
+     本轮只改质感、不取消这条）；scale 以光晕层自身包围盒中心为
+     原点（transform-box: fill-box）。雾团本身无硬边，缩放只是
+     整团泛光的涨落，不会读出描边感。模糊层是静态滤镜，动画
+     每帧只做 opacity／transform 合成。
+   全程与 30 秒拉价完全独立，只为让人一眼看出页面还活着、没死机；
+   价格刷新只换数字、不重挂图标元素，动画不会重启动。 */
+@keyframes price-heartbeat {
+  0% {
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 0.5;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.price-heartbeat {
+  animation: price-heartbeat 1.8s linear infinite;
+}
+@keyframes icon-glow {
+  0% {
+    opacity: 0.35;
+    transform: scale(0.86);
+  }
+  25% {
+    opacity: 0.68;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  75% {
+    opacity: 0.68;
+    transform: scale(0.96);
+  }
+  100% {
+    opacity: 0.35;
+    transform: scale(0.86);
+  }
+}
+.icon-glow {
+  animation: icon-glow 1.8s linear infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+/* 盯盘 K 线图最后一根 K 线的呼吸（2026-12-04 晚用户定版）：直接
+   复用价格旁小图标那套动画，不另备 keyframes——.kline-heartbeat
+   与 .kline-glow-pulse 的 animation 分别指向小图标的 price-
+   heartbeat / icon-glow 两个 @keyframes，停点、1.8 秒周期、linear
+   全部同一套，节奏天然一致（此前自创的平台波形与逐点复制的
+   keyframes 都已删）。结构照 GlowGlyph：外层组把光晕层与 K 线
+   本体（影线＋实体）一起包住、三层同呼吸，最暗时外层 opacity
+   归零、整个完全透明；内层只管雾团的明暗与缩放涨落。小图标那
+   套定义本身一字未动。 */
+.kline-heartbeat {
+  animation: price-heartbeat 1.8s linear infinite;
+}
+.kline-glow-pulse {
+  animation: icon-glow 1.8s linear infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+/* K 线图盒子的按压反馈（2026-12-04 用户定版）：图盒子不是 button，
+   全局 button 那套深压（:active opacity 0.12、几乎看不见）套不到
+   它，用户按图时压不下去。给图盒子同款口径：平时柔和过渡、按住
+   时快速压暗到几乎看不见，松手恢复。 */
+.kline-press {
+  transition: opacity 0.18s ease-out;
+}
+.kline-press:active {
+  opacity: 0.12;
+  transition-duration: 0.05s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .price-heartbeat,
+  .icon-glow,
+  .kline-heartbeat,
+  .kline-glow-pulse {
+    animation: none;
+  }
+}
+
+/* Phone tap targets: at least 32px tall. */
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2rem;
+  }
+  /* 按钮按下反馈（iOS 式压按）：按住时整颗按钮压暗到几乎看不见，
+     松手柔和恢复；过渡短而顺，不做缩放跳动。禁用态不参与压按。 */
+  button {
+    transition: opacity 0.18s ease-out;
+  }
+  button:active:not(:disabled) {
+    opacity: 0.12;
+    transition-duration: 0.05s;
+  }
+}

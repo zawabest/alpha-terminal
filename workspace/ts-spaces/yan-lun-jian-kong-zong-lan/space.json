@@ -1,0 +1,15 @@
+{
+  "entry": "client/dist/index.html",
+  "managedCronJobs": [
+    {
+      "action": "refreshMonitors",
+      "id": "yan-lun-jian-kong-zong-lan-daily-sync",
+      "note": "每天检查一次两个监控的最新提醒并同步到总览",
+      "schedule": "daily@08:46 Asia/Shanghai"
+    }
+  ],
+  "name": "投研终端｜言论监控",
+  "platformVersion": 31,
+  "runtime": "typescript",
+  "slug": "yan-lun-jian-kong-zong-lan"
+}

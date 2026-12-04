@@ -1,0 +1,50 @@
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+/* This page deliberately follows the monitors' own infographic identity —
+   the deep-navy terminal style the user定版 for TRUMP/GOV alerts
+   (#090F1B base, #152137 panels) — in both system modes. */
+:root {
+  color-scheme: dark;
+  --bg: #090f1b;
+  --surface: #152137;
+  --surface-2: #101a2e;
+  --text: #e8eef7;
+  --dim: #8fa3bf;
+  --border: #24365a;
+  --accent: #5b9bff;
+  --trump: #ff5a4e;
+  --gov: #5b9bff;
+  --ok: #3ecf8e;
+  --radius: 10px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface-2);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+@layer base {
+  body {
+    font-family:
+      "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui,
+      sans-serif;
+    background: var(--bg);
+  }
+}

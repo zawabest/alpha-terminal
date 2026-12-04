@@ -1,0 +1,8 @@
+{
+  "entry": "client/dist/index.html",
+  "managedCronJobs": [],
+  "name": "投研终端｜控制台",
+  "platformVersion": 31,
+  "runtime": "typescript",
+  "slug": "tou-yan-zhong-duan-kai-cang-fu-zhu-rong-he-ban"
+}
