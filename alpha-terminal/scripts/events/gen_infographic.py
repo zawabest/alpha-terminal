@@ -1,3 +1,6 @@
+# 规范模板（统一库）：EVT 事件日历信息图生成器。来源：hidden_files/events/2026-12-05/gen_infographic.py（最新版）。
+# 用法：每轮复制本文件到本轮归档目录 hidden_files/events/<YYYY-MM-DD>/gen_infographic.py，替换数据/日期与 BASE/OUT 路径为本轮后运行；
+# 不要从上一轮目录复制。模板本身有改动时，同步更新本文件并提交。
 #!/usr/bin/env python3
 # 规范模板（统一库）：EVT 事件日历信息图生成器。来源：hidden_files/events/2026-12-04/gen_infographic.py（最新版）。
 # 用法：每轮复制本文件到本轮归档目录 hidden_files/events/<YYYY-MM-DD>/gen_infographic.py，替换数据/日期与 BASE/OUT 路径为本轮后运行；
@@ -34,9 +37,9 @@ from collections import OrderedDict
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
-BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-04')
+BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-05')
 SRC = BASE / 'events.md'
-OUT_V = BASE / 'infographic_20261204_v2.png'
+OUT_V = BASE / 'infographic_20261205_v2.png'
 OUT_C = BASE / 'infographic.png'
 FONT = '/home/hatch/.fonts/NotoSansSC.ttf'
 W = 2560
@@ -133,45 +136,42 @@ DIRECTIONS = [
     ('Salesforce', [('CRM', '利空'), ('软件股', '利空')]),
     ('ISM 服务业', [('美股', '利空'), ('2Y', '利空')]),
     ('参议院银行委员会', [('NVDA', '中性'), ('AI股', '中性')]),
+    ('非农', [('美股', '利多'), ('2Y', '利多')]),
+    ('密歇根', [('美股', '利多'), ('消费股', '利多')]),
 ]
 
 # Expected (not yet published) direction, one-to-one onto assets, based on
 # the consensus / current trajectory stated in the table (see docstring).
-# 2026-12-04 round (window unchanged: 11-30 ~ 12-11; Friday, no
-# window shift): THREE rows landed since yesterday and move to
-# DIRECTIONS (removed from EXPECTED below) - ISM services Nov 55.8
-# (cons 54.5, prior 54.5; new orders 61.9, highest since Dec 2021,
-# business activity 59.4, employment 48.9 contraction, prices 68.5
-# down from 73.0 but still elevated) -> hotter than expected ->
-# hawkish -> stocks/2Y bearish. Senate Banking hearing on Huang:
-# >3h, sole witness; acknowledged computers with NVDA chips are
-# being smuggled to China, denied Megaspeed diversion and denied
-# sharing info with Alice Huang, apologised for affair; committee
-# voice-voted to authorise subpoena of Lutnick if he skips Dec 17;
-# written follow-ups due Dec 10, Huang has a month to reply; no new
-# sanction/legislation against NVDA itself -> NVDA/AI neutral.
-# BAAJA row updated: Trump signed into law Dec 3 at Interior Dept
-# (H.R. 2347); direction unchanged (stocks/power bullish).
-# Treasury auction sizes confirmed Dec 3: 3y $58bn, 10y reopening
-# $39bn, 30y reopening $22bn (table updated; expected directions
-# unchanged). NEW ROW: Adobe Q4 FY2026 confirmed Dec 9 after close
-# (Beijing Dec 10 ~06:00), cons EPS ~$6.33, revenue ~$6.83bn, AI
-# monetisation + Q1 guide in focus; same session as AVGO -> expected
-# bullish like AVGO/COST. US-Iran 12-04 update: IRGC claimed 1 more
-# tanker hit a mine east of Hormuz Dec 3 (unverified) and Iran said
-# it downed a US recon drone west of Hormuz; Brent Dec 3 settled
-# $92.94 (-2.51%), WTI $84.36, inventories/record US output beat
-# tanker-attack premium -> oil/gold bullish expected (unchanged).
-# Ukraine 12-04 update: E3 national security advisers in Washington
-# Dec 3 (Witkoff/Kushner + Congress), meet Rubio Dec 4; 38 House
-# members asked to remove Witkoff; next trilateral round still
-# undated -> oil/gold bearish expected (unchanged). PPI Nov is Dec
-# 15 and Oracle Dec 14: both outside window, NOT added. Synopsys
-# Dec 8 after close considered, not added (EDA, narrower impact).
-# All other directions unchanged from 2026-12-03.
+# 2026-12-05 round (window unchanged: 11-30 ~ 12-11; Saturday, no
+# window shift): TWO rows landed since yesterday and move to
+# DIRECTIONS (removed from EXPECTED below) - Nov nonfarm -6,000 (cons
+# +80k, Bloomberg 80 economists none expected a drop; Oct revised to
+# +144k, Sep to +3k, combined -78k; jobless 4.0% vs 4.1% exp, wages
+# +0.2% m/m vs +0.3% exp) -> big downside miss -> dovish ->
+# stocks/2Y bullish. Michigan Dec prelim 55.7 (cons 53.0, Nov final
+# 51.5), 10-month high; expectations 58.8, current 50.8; 1y inflation
+# expectations 3.5% (was 3.7%), 5-10y 3.2% (was 3.3%) -> beat +
+# softer inflation expectations -> stocks/consumer bullish.
+# FTSE row updated: Dec 4 final preliminary list published (~125
+# companies expected to join Russell 2000, incl. 18 IPOs; largest
+# addition BillionToOne); expected direction unchanged (neutral).
+# US-Iran 12-05 update: IRGC Friday claimed 3 more tankers hit mines
+# Thu night (2 north of Khasab, 1 eastern strait; unverified, may
+# overlap Dec 3 claim); CENTCOM destroyed a 2nd Iranian mine-laying
+# sea drone Dec 3; Houthis claimed 4 strikes on Saudi targets Thu;
+# Brent Dec 4 ~$91.37 (-1.69%), week -~4-5%; Hormuz flows ~53% of
+# prewar; IMO 150 attacks through Dec 2, 26 seafarer deaths ->
+# oil/gold bullish expected (unchanged). Ukraine 12-05 update: Dec 4
+# EU+E5+NATO+Ukraine virtual consultation with Witkoff/Kushner/
+# Grynkewich, joint statement fully aligned, talks should start ASAP
+# at envoy level incl. Europe, called on Russia to agree a date;
+# Rubio Dec 2 in Brussels said Russia not serious about a deal,
+# contrasting Trump team line; next trilateral round still undated
+# -> oil/gold bearish expected (unchanged). Weekend Dec 5-6: no US
+# releases scheduled; Fed blackout in effect to Dec 10. PPI Nov is
+# Dec 15, outside window, NOT added. All other directions unchanged
+# from 2026-12-04.
 EXPECTED_DIRECTIONS = [
-    ('非农', [('美股', '利多'), ('2Y', '利多')]),
-    ('密歇根', [('美股', '利多'), ('消费股', '利多')]),
     ('3 年期国债', [('美债', '利多'), ('美股', '利多')]),
     ('10 年期国债', [('美债', '利多'), ('美股', '利多')]),
     ('FOMC', [('美股', '利空'), ('2Y', '利空')]),
@@ -272,7 +272,7 @@ y = MARGIN
 d.rectangle([MARGIN, y, W - MARGIN, y + TITLE_H], fill=CARD, outline=BORDER, width=2)
 # 2026-11-07 用户要求：标题栏左侧蓝色竖线去掉（原 MARGIN+14 宽蓝条已删）
 d.text((MARGIN + 40, y + 26), '投研终端｜事件日历', font=f_title, fill=TEXT)
-d.text((MARGIN + 40, y + 102), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-04 07:46  ｜  窗口：2026-11-30 ~ 2026-12-11  ｜  日期与时间均为北京时间',
+d.text((MARGIN + 40, y + 102), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-05 07:46  ｜  窗口：2026-11-30 ~ 2026-12-11  ｜  日期与时间均为北京时间',
        font=f_sub, fill=MUTED)
 y += TITLE_H + 24
 # column header band: left edge MARGIN+18, right W-MARGIN-6

@@ -35,8 +35,8 @@ export function fmtDayClockBJ(ts: number): string {
 }
 
 /* 提醒题目的日期时间（北京时间）：「12月4日 17:49」——月、日不补零，
-   时、分两位。最近提醒每条的题目以它开头，后接信号描述，如「12月4日
-   17:49，做空信号，涨不动回落」（2026-12-04 用户定版）。 */
+   时、分两位。最近提醒每条的题目以它开头，后接方向，如「12月4日
+   17:49，做空」（方向只写做多/做空，2026-12-05 用户定版）。 */
 export function fmtTitleTimeBJ(ts: number): string {
   const parts = new Intl.DateTimeFormat("zh-CN", {
     timeZone: "Asia/Shanghai",

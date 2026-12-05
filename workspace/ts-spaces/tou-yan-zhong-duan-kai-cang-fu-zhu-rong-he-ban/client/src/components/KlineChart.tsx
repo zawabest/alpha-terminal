@@ -59,6 +59,33 @@ function watchLines(w: Watch): ChartLine[] {
   return lines;
 }
 
+/* 最近提醒关键位置线（2026-12-05 用户定版，与盯盘图完整一致）：
+   挂单价、止损价、保本价，再加方向相关的那一个关键位——做多只标
+   支撑、做空只标阻力，不两个都标。数值全取这条判定自己的融合结论
+   （recEntry / recStop / recBreakeven）与它自己的分析快照
+   （anaJson 的 input.sup / input.res）；快照里没有时回退到判定行
+   自己的 level（rebound 时是支撑、resistance_reject 时是阻力）。
+   方向取推荐方向 recDir，没有时用信号方向 signalDir。没有结论价
+   的判定（tie / failed 等）对应线值为 null、CandleChart 天然不画，
+   不拿别的值顶替。价格标签由 CandleChart 统一放右侧标签栏、贴图
+   右边缘，与盯盘图同一套画法。 */
+function checkLines(c: Check): ChartLine[] {
+  const ana = parseAna(c.anaJson);
+  let support = ana ? ana.input.sup : null;
+  let resistance = ana ? ana.input.res : null;
+  if (support === null && c.kind === "rebound") support = c.level;
+  if (resistance === null && c.kind === "resistance_reject") resistance = c.level;
+  const dir = c.recDir ?? c.signalDir;
+  return [
+    { value: c.recEntry, color: "var(--accent)", label: "挂单价" },
+    { value: c.recStop, color: "var(--bad)", label: "止损价", solid: true },
+    { value: c.recBreakeven, color: "var(--dim)", label: "保本价" },
+    dir === "long"
+      ? { value: support, color: "var(--good)", label: "支撑" }
+      : { value: resistance, color: "var(--bad)", label: "阻力" },
+  ];
+}
+
 function CandleChart({
   symbol,
   anchorAt,
@@ -68,7 +95,7 @@ function CandleChart({
   extreme = null,
   rangeExtra = [],
   ariaLabel,
-  shortRange = false,
+  visibleCandles,
   glowLast = false,
   startAt = null,
   fillAt = null,
@@ -82,10 +109,12 @@ function CandleChart({
   extreme?: { value: number; isLow: boolean } | null;
   rangeExtra?: (number | null)[];
   ariaLabel: string;
-  /* 盯盘卡的图只显示最近约 6 小时（2026-12-04 用户定版）：最后
-     24 根 15 分钟 K 线，成交量柱同范围；不再整段 12 小时拉满，
-     也不再只剩刚触发附近的约 5 根。 */
-  shortRange?: boolean;
+  /* 显示范围（最后 N 根 15 分钟 K 线，成交量柱同范围）：盯盘图
+     24 根、约 6 小时（2026-12-04 用户定版）；提醒图 48 根、约
+     12 小时，是盯盘图的两倍（2026-12-05 用户定版），其余画法
+     （呼吸光晕、标记线、箭头）与盯盘图完全一致。不传则不裁、
+     显示拉回的全部。 */
+  visibleCandles?: number;
   /* 最新一根 K 线带呼吸光晕（2026-12-04 晚用户定版：直接抄价格旁
      小图标 GlowGlyph 那套——光晕是与 K 线同形状同颜色的宽描边过
      模糊，影线、实体、光晕三层一起呼吸，最暗时整个完全透明、
@@ -122,13 +151,14 @@ function CandleChart({
           if (cancelled) return;
           const sane = rows.filter((r) => r.c > 0 && r.h >= r.l && r.l > 0);
           let display = sane;
-          if (shortRange) {
-            /* 盯盘图只画最近约 6 小时：拉回的 K 线按收盘时刻升序，
-               取最后 24 根 15 分钟 K 线；成交量柱跟着同一批 K 线画，
-               范围天然一致。此前按「触发前 1 小时起、最多 32 根」
-               裁，刚建的单只剩约 5 根、画面挤成一团（2026-12-04
-               用户定版改 24 根）。 */
-            display = sane.slice(-24);
+          if (visibleCandles) {
+            /* 只画最近 visibleCandles 根：拉回的 K 线按收盘时刻升序，
+               取最后 N 根 15 分钟 K 线；成交量柱跟着同一批 K 线画，
+               范围天然一致。盯盘图 24 根（约 6 小时，2026-12-04
+               用户定版，此前按「触发前 1 小时起、最多 32 根」裁，
+               刚建的单只剩约 5 根、画面挤成一团）；提醒图 48 根
+               （约 12 小时，盯盘图的两倍，2026-12-05 用户定版）。 */
+            display = sane.slice(-visibleCandles);
           }
           if (display.length >= 5) {
             has = true;
@@ -153,7 +183,7 @@ function CandleChart({
       cancelled = true;
       clearInterval(t);
     };
-  }, [symbol, anchorAt, live, shortRange]);
+  }, [symbol, anchorAt, live, visibleCandles]);
 
   if (failed) {
     return (
@@ -277,7 +307,7 @@ function CandleChart({
      第一根），在它顶上画个箭头（金色三角＋短杆）指着它。箭头尺寸按
      2026-12-04 用户定版放大过一档（此前三角半宽 4.5、总高约 9，在
      手机上几乎看不见）。起始根不在当前显示范围内时不画：起始时刻
-     早于第一根显示 K 线的开盘时刻，就说明那根不在这 24 根里。 */
+     早于第一根显示 K 线的开盘时刻，就说明那根不在显示范围里。 */
   let startIdx = -1;
   const firstCandle = candles[0];
   if (startAt !== null && firstCandle && startAt > firstCandle.ct - 15 * 60000) {
@@ -480,13 +510,19 @@ function CandleChart({
   );
 }
 
-/* 判定详情里的 K 线图：触发前约 12 小时到触发后 30 分钟，带支撑/阻力
-   线、触发价线与极值标记。live=true（结论卡片已移到正在盯盘时）窗口
-   延到当前时刻持续更新。
+/* 判定详情里的 K 线图：除显示范围外与盯盘（监控时）的图完整一致
+   （2026-12-05 用户定版）——显示范围是盯盘图的两倍：最后 48 根
+   15 分钟 K 线、约 12 小时（盯盘图 24 根、约 6 小时）；最新一根带
+   呼吸光晕，标记线是挂单价/止损价/保本价/方向关键位
+   （checkLines，与盯盘的 watchLines 同一套），提醒时刻那根 K 线顶上
+   画金色小箭头（startAt = 触发时刻 c.createdAt，与盯盘图上标开始
+   盯盘那根是同一个意思、同一画法），不再画原来标极值的小圆圈、也
+   不再画「触发价」线。live=true（结论卡片已移到正在盯盘时）窗口延
+   到当前时刻持续更新。
    watch 传入时（结论卡已移入正在盯盘）这张图就是盯盘卡的图：改用
    盯盘关键位置线（挂单价/止损价/保本价/支撑/阻力，已成交再加成交
    价），黄色的「触发价」线删掉（2026-12-04 用户定版：盯盘图上只留
-   盯盘关键位置的线），显示范围缩短、最新一根 K 线带呼吸光晕。 */
+   盯盘关键位置的线）。 */
 export function KlineChart({
   c,
   live = false,
@@ -511,7 +547,7 @@ export function KlineChart({
         }
         rangeExtra={[c.swingFrom]}
         ariaLabel={`${c.symbol} 触发前后的 15 分钟 K 线图`}
-        shortRange
+        visibleCandles={24}
         glowLast
         startAt={watch.startedAt}
         fillAt={watch.filled ? watch.fillTs : null}
@@ -529,17 +565,12 @@ export function KlineChart({
       anchorAt={c.createdAt}
       live={live}
       headingPrefix="触发前后 15 分钟 K 线"
-      lines={[
-        { value: c.level, color: "var(--dim)", label: c.kind === "rebound" ? "支撑" : "阻力" },
-        { value: c.price, color: "var(--accent)", label: "触发价" },
-      ]}
-      extreme={
-        c.extreme !== null
-          ? { value: c.extreme, isLow: c.kind === "rebound" }
-          : null
-      }
-      rangeExtra={[c.swingFrom]}
+      lines={checkLines(c)}
+      rangeExtra={[c.swingFrom, c.extreme]}
       ariaLabel={`${c.symbol} 触发前后的 15 分钟 K 线图`}
+      visibleCandles={48}
+      glowLast
+      startAt={c.createdAt}
     />
   );
 }
@@ -557,7 +588,7 @@ export function WatchKlineChart({ w }: { w: Watch }) {
       headingPrefix="15 分钟 K 线"
       lines={watchLines(w)}
       ariaLabel={`${w.symbol} 的 15 分钟 K 线图`}
-      shortRange
+      visibleCandles={24}
       glowLast
       startAt={w.startedAt}
       fillAt={w.filled ? w.fillTs : null}

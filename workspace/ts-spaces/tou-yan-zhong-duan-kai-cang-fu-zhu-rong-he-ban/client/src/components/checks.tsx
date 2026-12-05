@@ -216,10 +216,10 @@ export function CheckItem({
         <div className="min-w-0 flex-1">
           {/* 题目分两行（2026-12-04 用户定版）：第一行标的名称＋这条
               结论的挂单价（如「META 619.60」，价格取 recEntry、不是触
-              发价；没有结论价的判定只写标的名）；第二行日期时间＋信号
-              描述（如「12月4日 17:49，做空信号，涨不动回落」——日期
-              时间取这条判定自己的触发时刻、北京时间，信号描述按本条
-              实际方向与拐点类型写）。 */}
+              发价；没有结论价的判定只写标的名）；第二行日期时间＋方向
+              （如「12月4日 17:49，做空」——日期时间取这条判定自己的
+              触发时刻、北京时间，方向只写做多/做空，不带「跌不动
+              反弹」「涨不动回落」这类描述，2026-12-05 用户定版）。 */}
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <span className="font-mono text-base font-semibold">{c.symbol}</span>
             {c.recEntry !== null && (
@@ -238,7 +238,7 @@ export function CheckItem({
             className={`mt-0.5 text-sm font-semibold ${c.signalDir === "long" ? "text-[var(--good)]" : "text-[var(--bad)]"}`}
           >
             {fmtTitleTimeBJ(c.createdAt)}，
-            {c.kind === "rebound" ? "做多信号，跌不动反弹" : "做空信号，涨不动回落"}
+            {c.kind === "rebound" ? "做多" : "做空"}
           </p>
           {c.swingFrom !== null && c.extreme !== null && (
             <p className="mt-1 text-sm text-[var(--dim)]">
