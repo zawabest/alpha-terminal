@@ -19,6 +19,15 @@
 # cron 定义副本：只收在用的 daily/hourly/weekly，runonce 历史件不入 git
 /workspace/goals/goal/crons/runonce/
 
+# 自我进化框架：回测脚本是框架代码，入库存；回测报告（*.json/*.md）是运行时数据，不入库存
+!/workspace/goals/goal/hidden_files/
+/workspace/goals/goal/hidden_files/*
+!/workspace/goals/goal/hidden_files/fusion-ronghe/
+/workspace/goals/goal/hidden_files/fusion-ronghe/*
+!/workspace/goals/goal/hidden_files/fusion-ronghe/backtest/
+/workspace/goals/goal/hidden_files/fusion-ronghe/backtest/*
+!/workspace/goals/goal/hidden_files/fusion-ronghe/backtest/*.py
+
 /hooks/*
 !/hooks/scripts/
 !/hooks/definitions/

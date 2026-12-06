@@ -12,7 +12,7 @@ schedule:
 delivery: []
 metadata:
   tags: [cron:flexible-time]
-  originating_chat_context_json: '{"chat_id":"a90c30af-596f-4463-a125-ab2048f6e263","origin_provider":"main","original_reply_target_id":"a90c30af-596f-4463-a125-ab2048f6e263","chat_kind":"direct","conversation_id":"a90c30af-596f-4463-a125-ab2048f6e263","parent_conversation_id":"d9ed70e3-e377-44cd-8cb3-257a7d60bae6","provider":"main","delivery_target_id":"a90c30af-596f-4463-a125-ab2048f6e263","event_kind":"message","require_mention":false,"device":"app-audio","device_id":"094fad4f-9168-48b6-b8b5-3f58d16c5f48","voice_call_id":"5D3F9C21-0743-4805-AC22-61C08221B149"}'
+  originating_chat_context_json: '{"chat_id":"ab4781c0-b61a-4848-a44e-0aae74f33e2e","origin_provider":"main","original_reply_target_id":"ab4781c0-b61a-4848-a44e-0aae74f33e2e","chat_kind":"direct","conversation_id":"ab4781c0-b61a-4848-a44e-0aae74f33e2e","parent_conversation_id":"d9ed70e3-e377-44cd-8cb3-257a7d60bae6","provider":"main","delivery_target_id":"ab4781c0-b61a-4848-a44e-0aae74f33e2e","event_kind":"message","require_mention":false,"device":"app-audio","device_id":"094fad4f-9168-48b6-b8b5-3f58d16c5f48","voice_call_id":"632B0921-553A-4F14-B5AD-6C01DD7D677F"}'
   presentation_locale: zh-CN
 ---
 # AI Infrastructure 产业链周报（每周）
@@ -58,7 +58,7 @@ metadata:
 - 标题栏：「投研终端｜AI 基础设施周报」+ 本周日期范围。
 - 内容（8 节简报的可视化浓缩，手机 30 秒可读）：
   1. 本周五大事件：每条一句话（事件→影响），带事实等级点（◆官方/◇传闻）。
-  2. 瓶颈强度：10 个环节强度条（10 格），当前瓶颈高亮 + 一句话解读。
+  2. �瓶颈强度：10 个环节强度条（10 格），当前瓶颈高亮 + 一句话解读。
   3. 供应链动向：各环节 ↑↑↑/↑↑/↑/→/↓ 一行。
   4. 关键公司：三栏——直接受益 / 二阶受益 / 潜在受损（带股票代码与周涨跌幅）。
   5. 新兴技术：技术名 + 一句话是干什么的 + 当前阶段 + 本周方向箭头。
@@ -67,9 +67,9 @@ metadata:
   8. 政策风向：本周政策事件（状态◆/◇）+ 产业链含义一句话 + 下个政策催化剂与时间。
 - 交付前自检：分段截图查无溢出、无截断、无孤字换行、字重正常；图中数字与 weekly.md 一致。
 
-## 4. 交付：每轮开启一个独立新会话
-1. 用 chat.create 创建 fresh side chat，命名「投研终端｜AI 基础设施情报 MM-DD」，message 注明这是本期 AI 基础设施产业链情报专属讨论会话。
-2. 用 chat.send_message 把信息图发给新会话 agent：「请先呈现系统横幅一行：『▌投研终端｜AI 基础设施情报｜上游养料 — → 事件日历 / 市场雷达』，横幅之后用单独一行的 ![信息图](sandbox://workspace/goals/goal/hidden_files/ai-infra/<YYYY-MM-DD>/infographic.png) 附上本期信息图。呈现完毕后加一句：'完整文字版已归档，针对这份情报有任何问题可以直接问我，我们可以深入讨论。'」**不要贴完整版 weekly.md 全文**，用户要才给。
-3. 创建或发送失败时先自己重新建（2026-12-01 用户定版：旁聊任务要能自己重新建起来，不要手动重建）：创建失败重试最多 3 次（每次间隔约 1 分钟），旁聊若被删了就按同一命名重建一个再发；重试仍失败才压着不发，不兜底发主聊天（与 RDR 同规则）。本轮最终消息只写一句：旁聊创建失败、本期信息图已归档于 `~/workspace/goals/goal/hidden_files/ai-infra/<YYYY-MM-DD>/`、等用户确认后再发。不要把信息图发到主聊天。
-4. 成功时本轮最终消息只发一句简短回执，统一格式如：「投研终端｜AI 基础设施情报已更新 → 「投研终端｜AI 基础设施情报 10-11」里查看」，不要重复内容。
+## 4. 交付：统一旁聊，每周都在同一个里面更新（2026-12-06 用户定版，取代每轮新建带日期旁聊）
+1. 固定旁聊「投研终端｜AI 基础设施情报」（chat_id ab4781c0-b61a-4848-a44e-0aae74f33e2e），名称不带日期；每周都在这一个里面更新，不新建、不换聊、不删除。
+2. 用 chat.send_message 把信息图发给该旁聊 agent：「请先呈现系统横幅一行：『▌投研终端｜AI 基础设施情报｜上游养料 — → 事件日历 / 市场雷达』，横幅之后用单独一行的 ![信息图](sandbox://workspace/goals/goal/hidden_files/ai-infra/<YYYY-MM-DD>/infographic.png) 附上本期信息图。呈现完毕后加一句：'完整文字版已归档，针对这份情报有任何问题可以直接问我，我们可以深入讨论。'」**不要贴完整版 weekly.md 全文**，用户要才给。
+3. 发送失败 / 旁聊被删时先自己重新建（2026-12-01 用户定版：旁聊任务要能自己重新建起来，不要手动重建）：发送失败重试最多 3 次（每次间隔约 1 分钟），旁聊若被删了就按同一命名「投研终端｜AI 基础设施情报」（不带日期）重建一个再发；重试仍失败才压着不发，不兜底发主聊天（与 RDR 同规则）。本轮最终消息只写一句：旁聊创建失败、本期信息图已归档于 `~/workspace/goals/goal/hidden_files/ai-infra/<YYYY-MM-DD>/`、等用户确认后再发。不要把信息图发到主聊天。
+4. 成功时本轮最终消息只发一句简短回执，统一格式如：「投研终端｜AI 基础设施情报已更新 → 「投研终端｜AI 基础设施情报」里查看」，不要重复内容。
 5. 观察结论写入当日 `~/memory/YYYY-MM-DD.md`，不要改动 `~/MEMORY.md`。
