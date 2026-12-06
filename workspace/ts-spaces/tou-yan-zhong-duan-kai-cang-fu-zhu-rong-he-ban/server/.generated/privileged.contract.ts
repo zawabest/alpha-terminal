@@ -22,6 +22,11 @@ export const contracts = definePrivilegedContracts({
     response: z.object({ json: z.string().nullable() }),
     capabilities: ["fs:read:fusion-ronghe"],
   },
+  writeFusionFactorWeights: {
+    request: z.object({ json: z.string().min(2) }),
+    response: z.object({ ok: z.literal(true) }),
+    capabilities: ["fs:write:fusion-ronghe"],
+  },
   readFusionEventCalendar: {
     request: z.object({}),
     response: z.object({ lines: z.string().nullable() }),

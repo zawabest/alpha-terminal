@@ -58,6 +58,65 @@ const FIELDS = actionFields<typeof Actions>();
 const SYMBOL_NOTFOUND_MSG =
   "找不到这个标的（Hyperliquid 主板块与 xyz 股票板块都没有），换个名字试试。";
 
+/* 布防前手续费预检（2026-12-06 用户定版）：手续费按名义本金（投入 ×
+   杠杆）收、不按投入收，双边手续费 = 名义本金 × 单边费率% × 2。分析
+   引擎的口径里，候选价的止损距离 = 最多亏 ÷ 数量 − 每单位双边手续
+   费，手续费一旦 ≥ 最多亏，止损距离 ≤ 0、任何候选价都算不出有效止
+   损（引擎原文「不可交易：双边手续费已超过最多亏」）——这种参数布
+   防下去，触发了也永远算不出单。所以布防入口先按布防当下的费率
+   （表单值，空时现拉实时 taker 费率）算一遍：填完参数就看到手续
+   费与最多亏的对比；手续费 ≥ 最多亏时直接拦住布防，并列出能算出
+   单的调整方向（调小投入 / 调低杠杆 / 提高最多亏，各给一个照着改
+   就能通过的具体数）。预检通过时不改变原有布防与分析流程。 */
+export interface FeePrecheck {
+  notional: number; // 名义本金 = 投入 × 杠杆
+  doubleFee: number; // 双边手续费 USDC
+  blocked: boolean; // 手续费 ≥ 最多亏 → 算不出候选价
+  suggestions: string[]; // blocked 时能算出单的调整方向
+}
+
+function fmtFeeMoney(v: number): string {
+  return v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+}
+
+/* 把「恰好等于门槛」的边界值往可行一侧收一档：手续费必须严格小于
+   最多亏，等于门槛的建议值照着填仍会被拦，所以建议值一律取门槛
+   以内的整数/整档。 */
+function floorBelow(raw: number, step: number): number {
+  let v = Math.floor(raw / step) * step;
+  if (v >= raw) v -= step;
+  return v;
+}
+
+export function feePrecheck(
+  margin: number,
+  lev: number,
+  maxLoss: number,
+  feePct: number,
+): FeePrecheck {
+  const notional = margin * lev;
+  const doubleFee = (notional * feePct * 2) / 100;
+  const blocked = feePct > 0 && doubleFee >= maxLoss;
+  const suggestions: string[] = [];
+  if (blocked) {
+    // 名义本金上限：手续费恰好吃掉最多亏时的名义本金，实际必须比它小。
+    const maxNotional = (maxLoss * 100) / (feePct * 2);
+    const rawMargin = maxNotional / lev;
+    const marginStep = rawMargin >= 1000 ? 100 : rawMargin >= 100 ? 10 : 1;
+    const sugMargin = floorBelow(rawMargin, marginStep);
+    if (sugMargin > 0)
+      suggestions.push(`调小投入：降到 ${fmtFeeMoney(sugMargin)} USDC 以内`);
+    const rawLev = maxNotional / margin;
+    const levStep = rawLev >= 10 ? 1 : 0.5;
+    const sugLev = floorBelow(rawLev, levStep);
+    if (sugLev >= 1)
+      suggestions.push(`调低杠杆：降到 ${fmtFeeMoney(sugLev)} 倍以内`);
+    const sugMaxLoss = Math.floor(doubleFee) + 1;
+    suggestions.push(`提高最多亏：提到 ${fmtFeeMoney(sugMaxLoss)} USDC 以上`);
+  }
+  return { notional, doubleFee, blocked, suggestions };
+}
+
 export function App() {
   const queryClient = useQueryClient();
   const [symbolInput, setSymbolInput] = useState("");
@@ -70,6 +129,9 @@ export function App() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [snapshotLoading, setSnapshotLoading] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  /* 布防预检正在现拉费率（表单费率留空时）：进行中只在按钮行下方出
+     小提示，按钮文案不变、保持可点，防重复在 onStart 里按此状态拦。 */
+  const [armChecking, setArmChecking] = useState(false);
   const [prices, setPrices] = useState<Record<string, number>>({});
   /* 每个标的的趋势图标显示方向（只供监控卡片价格旁的趋势图标用，
      纯展示、不进任何监控/分析判定）：由已收盘 15 分钟 K 线动量算出、
@@ -851,17 +913,65 @@ export function App() {
     return null;
   };
 
+  /* 表单实时预检：投入 / 杠杆 / 最多亏 / 单边费率四项都填了合法值
+     就立刻算（费率格是识别时现拉的实时 taker 费率、30 秒保鲜，用
+     户手改过则以手改值为准，与分析口径一致），对比行直接显示在表
+     单里、不用点按钮才知道。费率留空时这里算不了（返回 null 不显
+     示对比行），点布防时再现拉实时费率补检（见 onStart）。 */
+  const liveFeeCheck = useMemo<FeePrecheck | null>(() => {
+    const margin = Number(form.margin);
+    const lev = Number(form.lev);
+    const maxLoss = Number(form.maxLoss);
+    const feePct = form.feePct.trim() === "" ? NaN : Number(form.feePct);
+    if (!(margin > 0) || !(lev >= 1) || !(maxLoss > 0) || !(feePct >= 0)) return null;
+    return feePrecheck(margin, lev, maxLoss, feePct);
+  }, [form.margin, form.lev, form.maxLoss, form.feePct]);
+
   const onStart = (mode: "window" | "always") => {
     /* 按钮保持可点（文案不变、不置灰），连点由这里拦：一笔启动在飞时
        再点直接忽略，不重复布防。 */
-    if (startMutation.isPending) return;
+    if (startMutation.isPending || armChecking) return;
     setFormError(null);
     const err = validateArmInputs();
     if (err) {
       setFormError(err);
       return;
     }
-    startMutation.mutate(mode);
+    /* 手续费预检（布防入口最后一道）：按布防当下的费率算双边手续
+       费——表单里有费率就用表单的（识别时现拉的实时值或用户手填
+       值）；留空则此刻现拉实时 taker 费率，现拉也拿不到就停在布
+       防前报错，绝不跳过预检硬布防。手续费 ≥ 最多亏 = 引擎算不
+       出任何候选价，拦住并列出能算出单的调整方向；通过则走原有
+       布防流程、一字不变（布防快照的 feePct 仍按原口径：表单空
+       就存 null、触发时现拉）。 */
+    void (async () => {
+      let feePct = form.feePct.trim() === "" ? null : Number(form.feePct);
+      if (feePct === null) {
+        setArmChecking(true);
+        const live = await fetchTakerFeePct().catch(() => null);
+        setArmChecking(false);
+        if (live === null || !(live > 0)) {
+          setFormError(
+            "布防前预检没算成：单边费率现拉不到、表单里也没填，算不出这笔单的双边手续费。先在表单里填一个单边费率，或稍后重试布防。",
+          );
+          return;
+        }
+        feePct = live;
+      }
+      const chk = feePrecheck(
+        Number(form.margin),
+        Number(form.lev),
+        Number(form.maxLoss),
+        feePct,
+      );
+      if (chk.blocked) {
+        setFormError(
+          `布防被预检拦下：双边手续费约 ${fmtFeeMoney(chk.doubleFee)} USDC（名义本金 ${fmtFeeMoney(chk.notional)} × 单边费率 ${feePct}% × 2），已 ≥ 最多亏 ${fmtFeeMoney(Number(form.maxLoss))} USDC——这样布防，触发后任何候选价都算不出有效止损。改一项再布防：${chk.suggestions.join("；")}。`,
+        );
+        return;
+      }
+      startMutation.mutate(mode);
+    })();
   };
 
   const onAnalyze = () => {
@@ -968,6 +1078,7 @@ export function App() {
         polyLong,
         polyShort,
         time: Date.now(),
+        factorWeights: stateQuery.data?.factorWeights ?? undefined,
       };
       /* 开仓价：只有用户在表单里亲手改过才作为 manualEntry 传给引擎
          （引擎按手动挂单价口径算生效价）；没改过传 null，分析与此前
@@ -1547,6 +1658,48 @@ export function App() {
             </div>
           </div>
 
+          {/* 布防前手续费预检对比行：四项参数齐了就实时显示双边手续
+              费与最多亏的对比；手续费 ≥ 最多亏时标红并列出能算出单
+              的调整方向（点布防也会被同一道预检拦下，见 onStart）。
+              费率留空时不显示（点布防时现拉实时费率补检）。 */}
+          {liveFeeCheck && (
+            <div aria-live="polite" className="mt-3">
+              <p className="text-sm">
+                双边手续费约{" "}
+                <span className="font-mono font-semibold">
+                  {fmtFeeMoney(liveFeeCheck.doubleFee)}
+                </span>{" "}
+                USDC
+                <span className="text-[var(--dim)]">
+                  （名义本金 {fmtFeeMoney(liveFeeCheck.notional)} × 单边费率{" "}
+                  {form.feePct.trim()}% × 2）
+                </span>
+                ，最多亏{" "}
+                <span className="font-mono font-semibold">
+                  {fmtFeeMoney(Number(form.maxLoss))}
+                </span>{" "}
+                USDC
+              </p>
+              {liveFeeCheck.blocked ? (
+                <div className="mt-1 text-sm text-[var(--bad)]">
+                  <p>
+                    手续费已 ≥ 最多亏：这样布防，触发后任何候选价都算不出有效止损。改一项再布防：
+                  </p>
+                  <ul className="mt-1 list-disc pl-5">
+                    {liveFeeCheck.suggestions.map((s) => (
+                      <li key={s}>{s}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (
+                <p className="mt-1 text-sm text-[var(--dim)]">
+                  手续费占最多亏的{" "}
+                  {((liveFeeCheck.doubleFee / Number(form.maxLoss)) * 100).toFixed(1)}%
+                </p>
+              )}
+            </div>
+          )}
+
           {/* 三个按钮的文案永远不变、保持可点：进行中的状态只在按钮行
               下方出一行小提示，不替换按钮本身（2026-12-03 用户定版）。
               防重复提交在 onStart / onAnalyze 里按在飞状态拦截。 */}
@@ -1573,9 +1726,13 @@ export function App() {
               分析
             </button>
           </div>
-          {(startMutation.isPending || anaRunning) && (
+          {(startMutation.isPending || anaRunning || armChecking) && (
             <p aria-live="polite" className="mt-2 text-sm text-[var(--dim)]">
-              {startMutation.isPending ? "启动中…" : "分析中…"}
+              {startMutation.isPending
+                ? "启动中…"
+                : armChecking
+                  ? "预检中（现拉实时费率）…"
+                  : "分析中…"}
             </p>
           )}
 

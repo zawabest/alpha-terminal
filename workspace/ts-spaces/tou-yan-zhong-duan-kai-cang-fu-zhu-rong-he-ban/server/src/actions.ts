@@ -472,6 +472,62 @@ async function readSideChatId(ctx: Ctx): Promise<string> {
   return rows[0]?.value?.trim() ?? "";
 }
 
+/* ===== 概率因子回测校准权重（2026-12-06 用户定版）=====
+   被止损概率的 10 个因子全保留、公式与含义不动；每周回测按历史命中率
+   给其中 9 个带倍数的因子各算一个校准权重（基础概率是先验本身，不设
+   权重），引擎只多一层 mult' = 1 + w×(mult−1) 缩放修正幅度。权重存
+   app_state 的 factor_weights（完整 9 键 JSON），每次写入向
+   factor_weights_audit 追加一条审计（最多 52 条），并同步写一份到
+   hidden_files/fusion-ronghe/factor_weights.json 供自动分析运行器读。
+   因子名与 client/src/full-engine.ts 里 FactorItem 的 name 逐字一致。 */
+const FACTOR_WEIGHT_KEY = "factor_weights";
+const FACTOR_WEIGHT_AUDIT_KEY = "factor_weights_audit";
+const FACTOR_WEIGHT_NAMES = [
+  "波动修正",
+  "K 线形态（《日本蜡烛图技术》）",
+  "信号监控拐点",
+  "事件日历（🔴 事件）",
+  "雷达后验",
+  "雷达关键位",
+  "言论监控",
+  "Polymarket 赔率",
+  "盘口流动性",
+] as const;
+
+function cleanFactorWeights(
+  raw: Record<string, unknown>,
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const name of FACTOR_WEIGHT_NAMES) {
+    const v = raw[name];
+    out[name] =
+      typeof v === "number" && Number.isFinite(v)
+        ? Math.min(2.0, Math.max(0.25, v))
+        : 1.0;
+  }
+  return out;
+}
+
+async function readFactorWeights(ctx: Ctx): Promise<Record<string, number>> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.appState)
+    .where(eq(schema.appState.key, FACTOR_WEIGHT_KEY))
+    .limit(1);
+  const raw = rows[0]?.value;
+  if (!raw) return cleanFactorWeights({});
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return cleanFactorWeights(parsed as Record<string, unknown>);
+    }
+  } catch {
+    /* 存量值损坏：按全 1.0 读，不让权重读取拖垮状态查询 */
+  }
+  return cleanFactorWeights({});
+}
+
 // Rewrites THIS space's monitor file with every still-armed monitor.
 // Direct write first; if the privileged channel fails, a background agent
 // writes the same JSON on the host (same fallback the sibling spaces use).
@@ -1306,7 +1362,7 @@ export const Actions = {
 
   getState: defineAction({
     description:
-      "读取融合版的完整状态：正在监控的标的列表（多标的并存，按开始时间倒序，含布防参数快照——含每笔自己的通知阈值 notifyThresholdPct 百分数与盈亏比档位 rrTier——与监控文件确认状态）、最近的融合判定记录（每条含信号侧证据、分析侧结果与唯一融合结论，最新在前；用户已点「清除」的判定不返回，行仍留在库里）、正在盯盘的单（watches，多笔并存，最新在前，含每笔的分析快照 snapshotJson；成交/结束标记合并盯盘文件里 hook 的回写并同步回库）、已结束的盯盘记录（endedWatches，含结束时间与原因 endReason，最新在前；终态单不自动消失，只有用户调 clearEndedWatch 清除后才不返回）、事件日历最新一期 events.md 里带 🔴 的表格行（eventsMarkdown，特权契约 readFusionEventCalendar 以 fs:read:events-calendar 权限读同一份文件、按 hook 的 grep 口径过滤后返回；读不到时为 null；页面据此与 fusion-ronghe-watch.sh 同口径现算事件窗口——每个带具体时刻的 🔴 事件北京时间前后各 1 小时——让卡片上显示的当前生效窗口与 hook 判定一致）、建过盯盘的融合判定 id 列表（movedCheckIds：按全部融合来源盯盘单算——含正在盯、已结束、已被用户关闭清除的——页面据此把这些判定永久排除出最近提醒时间线：点盯盘即从最近提醒删除、关掉盯盘也不回来；这只是显示口径，判定行本身一律不动）。已关闭的监控不返回（关闭时行已被物理删除）。读状态时还顺带做文件一致性自愈：监控文件/盯盘文件里若有数据库已关闭却仍活着的任务（关闭时同步漏掉的残留），按数据库整表重写文件当场清掉，后台 hook 随即停盯；盯盘文件只清多余、不补缺失（缺失可能是 hook 刚终态触发清掉、核查员还没收尾的中间态）。任何列表都不自动删、不自动覆盖：新增一笔不会顶掉旧的。盯盘单的问题在旁聊里回答时先读这里对应那一笔的 snapshotJson 存档，不要凭印象。",
+      "读取融合版的完整状态：正在监控的标的列表（多标的并存，按开始时间倒序，含布防参数快照——含每笔自己的通知阈值 notifyThresholdPct 百分数与盈亏比档位 rrTier——与监控文件确认状态）、最近的融合判定记录（每条含信号侧证据、分析侧结果与唯一融合结论，最新在前；用户已点「清除」的判定不返回，行仍留在库里）、正在盯盘的单（watches，多笔并存，最新在前，含每笔的分析快照 snapshotJson；成交/结束标记合并盯盘文件里 hook 的回写并同步回库）、已结束的盯盘记录（endedWatches，含结束时间与原因 endReason，最新在前；终态单不自动消失，只有用户调 clearEndedWatch 清除后才不返回）、事件日历最新一期 events.md 里带 🔴 的表格行（eventsMarkdown，特权契约 readFusionEventCalendar 以 fs:read:events-calendar 权限读同一份文件、按 hook 的 grep 口径过滤后返回；读不到时为 null；页面据此与 fusion-ronghe-watch.sh 同口径现算事件窗口——每个带具体时刻的 🔴 事件北京时间前后各 1 小时——让卡片上显示的当前生效窗口与 hook 判定一致）、建过盯盘的融合判定 id 列表（movedCheckIds：按全部融合来源盯盘单算——含正在盯、已结束、已被用户关闭清除的——页面据此把这些判定永久排除出最近提醒时间线：点盯盘即从最近提醒删除、关掉盯盘也不回来；这只是显示口径，判定行本身一律不动）。已关闭的监控不返回（关闭时行已被物理删除）。读状态时还顺带做文件一致性自愈：监控文件/盯盘文件里若有数据库已关闭却仍活着的任务（关闭时同步漏掉的残留），按数据库整表重写文件当场清掉，后台 hook 随即停盯；盯盘文件只清多余、不补缺失（缺失可能是 hook 刚终态触发清掉、核查员还没收尾的中间态）。任何列表都不自动删、不自动覆盖：新增一笔不会顶掉旧的。盯盘单的问题在旁聊里回答时先读这里对应那一笔的 snapshotJson 存档，不要凭印象。factorWeights 是概率因子回测校准权重（完整 9 键、键为因子名、值钳制在 [0.25, 2.0]，从未写过时全为 1.0；由 setFactorWeights 写入，页面手动分析与自动分析运行器都按它缩放各因子的修正幅度）。",
     request: z.object({}),
     response: z.object({
       monitors: z.array(monitorShape),
@@ -1315,6 +1371,10 @@ export const Actions = {
       endedWatches: z.array(watchShape),
       movedCheckIds: z.array(z.string()),
       eventsMarkdown: z.string().nullable(),
+      // 概率因子回测校准权重（完整 9 键，键为因子名、值为 [0.25, 2.0]
+      // 的权重；从未写过时全为 1.0）：页面手动分析据此给引擎传权重，
+      // 权重全 1.0 时分析结果与未校准时逐值一致。
+      factorWeights: z.record(z.string(), z.number()),
     }),
     privileged: [
       contracts.readFusionMonitors,
@@ -1334,6 +1394,7 @@ export const Actions = {
       endedWatches: z.infer<typeof watchShape>[];
       movedCheckIds: string[];
       eventsMarkdown: string | null;
+      factorWeights: Record<string, number>;
     }> => {
       const db = ctx.db<typeof schema>();
       const rows = await db
@@ -1577,6 +1638,7 @@ export const Actions = {
           ),
         ),
         eventsMarkdown,
+        factorWeights: await readFactorWeights(ctx),
       };
     },
   }),
@@ -1609,6 +1671,139 @@ export const Actions = {
         });
       ctx.invalidateQueries();
       return { name: SIDE_CHAT_NAME, chatId };
+    },
+  }),
+
+  setFactorWeights: defineAction({
+    description:
+      "写入概率因子的回测校准权重（每周回测任务在算出新权重后调用）：入参 weights 是 { 因子名: 权重 } 的部分映射——只认 9 个有权重的因子名（波动修正、K 线形态（《日本蜡烛图技术》）、信号监控拐点、事件日历（🔴 事件）、雷达后验、雷达关键位、言论监控、Polymarket 赔率、盘口流动性；基础概率不设权重），未知键与非有限数丢弃，数值钳制到 [0.25, 2.0]；没给的键沿用现权重，合并成完整 9 键后 upsert 到 app_state 的 factor_weights，并向 factor_weights_audit 追加一条审计记录（{ ts, runId, reason, old, new }，最多保留最近 52 条）。同一份完整权重 JSON 再经特权契约写到 hidden_files/fusion-ronghe/factor_weights.json 供自动分析运行器读；文件写失败不回滚数据库写入，但返回 fileSynced=false 让调用方知道运行器暂时还读不到新权重（页面手动分析走 getState 的 factorWeights、不受影响）。返回合并后的完整权重与 fileSynced。",
+    request: z.object({
+      weights: z.record(z.string(), z.number()),
+      reason: z.string().max(500).optional(),
+      runId: z.string().max(80).optional(),
+    }),
+    response: z.object({
+      weights: z.record(z.string(), z.number()),
+      fileSynced: z.boolean(),
+    }),
+    privileged: [contracts.writeFusionFactorWeights],
+    handler: async (
+      ctx,
+      args,
+    ): Promise<{ weights: Record<string, number>; fileSynced: boolean }> => {
+      const db = ctx.db<typeof schema>();
+      const old = await readFactorWeights(ctx);
+      const merged: Record<string, number> = { ...old };
+      for (const name of FACTOR_WEIGHT_NAMES) {
+        const v = args.weights[name];
+        if (typeof v === "number" && Number.isFinite(v)) {
+          merged[name] = Math.min(2.0, Math.max(0.25, v));
+        }
+      }
+      const json = JSON.stringify(merged);
+      await db
+        .insert(schema.appState)
+        .values({ key: FACTOR_WEIGHT_KEY, value: json })
+        .onConflictDoUpdate({
+          target: schema.appState.key,
+          set: { value: json },
+        });
+      // 审计：追加一条 { ts, runId, reason, old, new }，最多保留 52 条。
+      const auditRows = await db
+        .select()
+        .from(schema.appState)
+        .where(eq(schema.appState.key, FACTOR_WEIGHT_AUDIT_KEY))
+        .limit(1);
+      let audit: unknown[] = [];
+      const auditRaw = auditRows[0]?.value;
+      if (auditRaw) {
+        try {
+          const parsed: unknown = JSON.parse(auditRaw);
+          if (Array.isArray(parsed)) audit = parsed;
+        } catch {
+          audit = [];
+        }
+      }
+      audit.push({
+        ts: Date.now(),
+        runId: args.runId ?? null,
+        reason: args.reason ?? null,
+        old,
+        new: merged,
+      });
+      if (audit.length > 52) audit = audit.slice(audit.length - 52);
+      const auditJson = JSON.stringify(audit);
+      await db
+        .insert(schema.appState)
+        .values({ key: FACTOR_WEIGHT_AUDIT_KEY, value: auditJson })
+        .onConflictDoUpdate({
+          target: schema.appState.key,
+          set: { value: auditJson },
+        });
+      let fileSynced = false;
+      try {
+        await ctx.executePrivileged(contracts.writeFusionFactorWeights, {
+          json,
+        });
+        fileSynced = true;
+      } catch {
+        fileSynced = false;
+      }
+      ctx.invalidateQueries();
+      return { weights: merged, fileSynced };
+    },
+  }),
+
+  exportChecks: defineAction({
+    description:
+      "导出融合判定全量历史（供每周回测用）：返回 fusion_checks 全表（含用户已点「清除」的行——回测要全量历史，不做 cleared 过滤），按 createdAt 倒序、上限 500 条；字段形状与 getState 的 checks 完全相同（含 anaJson、basePStop、recPStop、signalFactor、outcome、createdAt）。只读，不改任何数据。",
+    request: z.object({}),
+    response: z.object({ checks: z.array(checkShape) }),
+    handler: async (
+      ctx,
+    ): Promise<{ checks: z.infer<typeof checkShape>[] }> => {
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.fusionChecks)
+        .orderBy(desc(schema.fusionChecks.createdAt))
+        .limit(500);
+      return {
+        checks: rows.map((c) => ({
+          id: c.id,
+          monitorId: c.monitorId,
+          symbol: c.symbol,
+          kind: c.kind,
+          signalDir: c.signalDir,
+          price: c.price,
+          level: c.level,
+          extreme: c.extreme,
+          swingFrom: c.swingFrom,
+          moveAtr: c.moveAtr,
+          volRatio: c.volRatio,
+          atrAbs: c.atrAbs,
+          levelDistAtr: c.levelDistAtr,
+          windowLabel: c.windowLabel,
+          outcome: c.outcome,
+          signalFactor: c.signalFactor,
+          recDir: c.recDir,
+          recEntry: c.recEntry,
+          recStop: c.recStop,
+          recBreakeven: c.recBreakeven,
+          recPStop: c.recPStop,
+          recExpLoss: c.recExpLoss,
+          basePStop: c.basePStop,
+          baseExpLoss: c.baseExpLoss,
+          note: c.note,
+          message: c.message,
+          anaJson: c.anaJson,
+          notifyThresholdPct: c.notifyThresholdPct,
+          notified: c.notified === null ? null : c.notified === 1,
+          rrValue: c.rrValue,
+          rrTier: c.rrTier,
+          createdAt: c.createdAt,
+        })),
+      };
     },
   }),
 

@@ -49,6 +49,14 @@ const TRADES_FILE = join(
   "workspace/goals/goal/hidden_files/fusion-ronghe/trades.json",
 );
 
+// 因子权重文件（与监控文件同目录）：每周回测校准出的概率因子权重
+// （{ 因子名: 权重 } 的完整 9 键 JSON），setFactorWeights 动作写库的同
+// 时经本契约同步到这里，供自动分析运行器 fusion-ronghe-analyze.ts 读。
+const FACTOR_WEIGHTS_FILE = join(
+  homedir(),
+  "workspace/goals/goal/hidden_files/fusion-ronghe/factor_weights.json",
+);
+
 // 事件日历归档目录：fusion-ronghe-watch.sh 计算事件窗口时读这里最新一期
 // （日期最大的子目录）的 events.md——每个带具体时刻的 🔴 事件，北京时间
 // 前后各 1 小时算一个监控窗口。页面要与 hook 同口径显示当前生效窗口，
@@ -94,6 +102,11 @@ export const contracts = definePrivilegedContracts({
     response: z.object({ json: z.string().nullable() }),
     capabilities: ["fs:read:fusion-ronghe"],
   },
+  writeFusionFactorWeights: {
+    request: z.object({ json: z.string().min(2) }),
+    response: z.object({ ok: z.literal(true) }),
+    capabilities: ["fs:write:fusion-ronghe"],
+  },
   readFusionEventCalendar: {
     request: z.object({}),
     response: z.object({ lines: z.string().nullable() }),
@@ -131,6 +144,13 @@ export const handlers = definePrivilegedHandlers(contracts, {
     } catch {
       return { json: null };
     }
+  },
+  async writeFusionFactorWeights(args) {
+    await mkdir(dirname(FACTOR_WEIGHTS_FILE), { recursive: true });
+    const tmp = `${FACTOR_WEIGHTS_FILE}.tmp-${process.pid}`;
+    await writeFile(tmp, args.json, "utf8");
+    await rename(tmp, FACTOR_WEIGHTS_FILE);
+    return { ok: true as const };
   },
   async readFusionEventCalendar() {
     // 与 hook 同口径：取 events 目录下日期最大的子目录里的 events.md，

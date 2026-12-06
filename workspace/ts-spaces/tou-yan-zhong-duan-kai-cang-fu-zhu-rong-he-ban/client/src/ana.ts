@@ -104,6 +104,10 @@ export interface ManualAnaCtx {
   polyLong: PolyResult;
   polyShort: PolyResult;
   time: number;
+  /* 每周回测校准权重（getState 的 factorWeights）：透传给引擎按因子名
+     缩放各因子倍数的修正幅度；未传时全按 1、结果与未校准时一致。改挂
+     单价本地重算复用同一份 ctx，权重随之带过去、不另取。 */
+  factorWeights?: Record<string, number>;
 }
 
 export interface ManualAna {
@@ -152,6 +156,7 @@ export function runAnalyzeSide(
       candles: ctx.candles,
       time: ctx.time,
       manualEntry,
+      factorWeights: ctx.factorWeights,
     });
     if ("error" in r) return { out: null, err: r.error };
     return { out: r, err: null };

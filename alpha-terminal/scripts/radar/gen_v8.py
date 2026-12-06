@@ -69,7 +69,7 @@ def render(pal, out):
     _rx = bx + bw + 30
     d.text((_rx, _cy), "风险规避", font=FB(40), fill=RED, anchor="lm")
     _rx += d.textlength("风险规避", font=FB(40)) + 24
-    d.text((_rx, _cy), "——", font=FR(28), fill=MUT, anchor="lm")
+    d.text((_rx, _cy), "熊/牛/横盘 X%（最高后验）", font=FR(28), fill=MUT, anchor="lm")
     # 感受条
     d.rounded_rectangle([M, 184, W-M, 300], radius=16, fill=CARD, outline=LINE, width=1)
     d.text((M+24, 192), "市场感受", font=FB(24), fill=MUT)

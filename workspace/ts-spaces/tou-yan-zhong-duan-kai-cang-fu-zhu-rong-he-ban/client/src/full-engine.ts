@@ -800,6 +800,11 @@ export interface AnalyzeInput {
   // 用户自己定的挂单价（手动挂单价框）：给了且可交易时，最终生效价用它，
   // 推荐价（亏损期望最小那档）仍照常算出、放在输出的 best 里供对比。
   manualEntry?: number | null;
+  // 每周回测校准权重（按因子名取，如 { "信号监控拐点": 0.9 }）：只缩放
+  // 各因子倍数的修正幅度（mult' = 1 + w×(mult−1)），不改因子公式与
+  // 含义；缺失/未传时全部按 1 处理，结果与未校准时逐值一致。基础概率
+  // 是先验本身，不设权重；概率上下限 1%/85% 不变。
+  factorWeights?: Record<string, number>;
 }
 /* 概率因子拆解的一项：被止损概率不是写死的数，而是
    基础概率（带漂移首达模型）依次乘上各因子的倍数算出来的。
@@ -897,6 +902,21 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
   let supFromNote = inp.supFromNote;
   let resFromNote = inp.resFromNote;
   const noteSrc = inp.noteSourceLabel;
+
+  /* 回测校准权重（2026-12-06 用户定版）：每周回测按历史命中率调整各
+     因子权重，引擎只多一层缩放——mult' = 1 + w×(mult−1)，只缩放修正
+     幅度，不改任何因子的公式与含义；基础概率是先验本身、不设权重；
+     概率上下限 1%/85% 不变。权重在每个原始倍数的定义点就地应用，pStop
+     计算与因子拆解显示天然一致。权重缺失/非法一律按 1，全部为 1 时
+     结果与未校准时逐值一致。 */
+  const calibW = (name: string): number => {
+    const w = inp.factorWeights?.[name];
+    return typeof w === "number" && Number.isFinite(w) ? clamp(w, 0.25, 2.0) : 1;
+  };
+  const calib = (mult: number, name: string): number => 1 + calibW(name) * (mult - 1);
+  // 因子拆解注脚：该因子这次计入且权重不为 1 时，在 note 末尾标明。
+  const wNote = (name: string, counted: boolean): string =>
+    counted && calibW(name) !== 1 ? "；回测校准权重 ×" + calibW(name).toFixed(3) : "";
 
   // 优先级：手动填的字段 > 旁聊补充价位 > 自动值。补充只补手动没填的关键位；手动已填则以手动为准。
   if (noteLevels.sup !== null && !inp.manualSupport) {
@@ -1098,7 +1118,7 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
         }
       }
     }
-    patFactor = clamp(lr, 0.78, 1.3);
+    patFactor = calib(clamp(lr, 0.78, 1.3), "K 线形态（《日本蜡烛图技术》）");
   })();
 
   /* ----- 信号监控拐点概率（与「投研终端｜信号监控」同一套形态＋量能口径）-----
@@ -1426,6 +1446,7 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
       factor *= 1.1;
       factorNote += "；高波动再 ×1.10";
     }
+    factor = calib(factor, "波动修正");
     return {
       factors: [],
       stop,
@@ -1489,6 +1510,7 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
   ongoingAmp.forEach((e) => {
     eventFactor *= e.factor as number;
   });
+  eventFactor = calib(eventFactor, "事件日历（🔴 事件）");
   termFactor *= eventFactor;
   // 雷达后验因子：后验占优的一方决定方向修正（数据是雷达归档快照，拆解里
   // 标明日期；快照过期按 staleDecay 降权，不让旧后验全额长期偏置概率）
@@ -1501,7 +1523,7 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
     radarRawFactor = 1.05;
   }
   const radarStale = staleDecay(RADAR.ts);
-  const radarDirFactor = 1 + (radarRawFactor - 1) * radarStale.w;
+  const radarDirFactor = calib(1 + (radarRawFactor - 1) * radarStale.w, "雷达后验");
   termFactor *= radarDirFactor;
   let lvlSet: RadarLevel | null = null;
   for (let li = 0; li < RADAR_LEVELS.length; li++) {
@@ -1556,8 +1578,8 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
       }
     });
     const near = nLv as { v: number; sup: boolean } | null;
-    if (near && nD <= 0.75 && ((dir === "long" && near.sup && near.v <= ent) || (dir === "short" && !near.sup && near.v >= ent))) return 0.94;
-    return 1;
+    if (near && nD <= 0.75 && ((dir === "long" && near.sup && near.v <= ent) || (dir === "short" && !near.sup && near.v >= ent))) return calib(0.94, "雷达关键位");
+    return calib(1, "雷达关键位");
   }
   // 言论监控因子：最新言论面对方向的固定修正（快照口径，拆解里标明同步时间）；
   // AI/数据中心相关标的做多再叠州长暂停表态那一层。
@@ -1565,12 +1587,14 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
   const statementRawFactor =
     (dir === "long" ? STATEMENT.longFactor : STATEMENT.shortFactor) * (aiExtra ? STATEMENT.aiLongFactor : 1);
   const statementStale = staleDecay(STATEMENT.ts);
-  const statementFactor = 1 + (statementRawFactor - 1) * statementStale.w;
+  const statementFactor = calib(1 + (statementRawFactor - 1) * statementStale.w, "言论监控");
   termFactor *= statementFactor;
   // Polymarket 因子：分析这一刻现拉；没拉到数据（polyOk=false）时按 1 处理
   // 但拆解里明确标注未计入，绝不冒充算过。
   const polyCounted = inp.polyOk === true && typeof polyFactor === "number" && polyFactor > 0;
-  if (typeof polyFactor === "number" && polyFactor > 0) termFactor *= polyFactor;
+  // 校准后的 Polymarket 倍数：termFactor 合成与因子拆解显示共用同一个值。
+  const polyCal = typeof polyFactor === "number" && polyFactor > 0 ? calib(polyFactor, "Polymarket 赔率") : polyFactor;
+  if (typeof polyFactor === "number" && polyFactor > 0) termFactor *= polyCal;
   const fmtMult = (x: number): string => "×" + x.toFixed(2);
   const eventNote = ((): string => {
     if (!termEvents.length) return "事件快照为空，无数据";
@@ -1601,7 +1625,7 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
   const tpFav = tpOk ? (dir === "long" ? tpLong : tpShort) : null;
   const tpAdv = tpOk ? (dir === "long" ? tpShort : tpLong) : null;
   const tpNet = tpFav && tpAdv ? tpAdv.prob - tpFav.prob : 0;
-  const tpFactor = tpOk ? clamp(1 + tpNet * 0.12, 0.9, 1.1) : 1;
+  const tpFactor = tpOk ? calib(clamp(1 + tpNet * 0.12, 0.9, 1.1), "信号监控拐点") : 1;
   const tpPct = (x: number): string => (x * 100).toFixed(0) + "%";
   const tpSideDesc = (t: TpSide, isBottom: boolean): string =>
     (isBottom ? "底部拐点（跌不动反弹，做多方向）" : "顶部拐点（涨不动回落，做空方向）") +
@@ -1685,7 +1709,7 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
       }
     });
     const share = segQty / totQty;
-    return { counted: true, mult: clamp(1.06 - share * 0.24, 0.94, 1.06), share, segQty, totQty, levels };
+    return { counted: true, mult: calib(clamp(1.06 - share * 0.24, 0.94, 1.06), "盘口流动性"), share, segQty, totQty, levels };
   };
   // 因子拆解：每一档都带全套因子与各自数值，概率怎么来的全摊开。
   const buildFactors = (c: Candidate): FactorItem[] => {
@@ -1713,32 +1737,33 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
         name: "波动修正",
         mult: c.r.factor,
         value: fmtMult(c.r.factor),
-        note: atrPct >= 1.2 ? "平均波幅 " + atrPct.toFixed(2) + "% 属高波动，再 ×1.10" : "平均波幅 " + atrPct.toFixed(2) + "%，不额外放大",
+        note: (atrPct >= 1.2 ? "平均波幅 " + atrPct.toFixed(2) + "% 属高波动，再 ×1.10" : "平均波幅 " + atrPct.toFixed(2) + "%，不额外放大") + wNote("波动修正", true),
         counted: true,
       },
       {
         name: "K 线形态（《日本蜡烛图技术》）",
         mult: patOk ? patFactor : null,
         value: patOk ? fmtMult(patFactor) : "无数据",
-        note: patOk
-          ? patNotes.length
-            ? "本次分析现拉的 15 分钟 K 线识别到：" + patNotes.join("、")
-            : "本次分析现拉的 15 分钟 K 线未识别到明确形态，按中性"
-          : "这次没拉到足够的 15 分钟 K 线，形态层无数据",
+        note:
+          (patOk
+            ? patNotes.length
+              ? "本次分析现拉的 15 分钟 K 线识别到：" + patNotes.join("、")
+              : "本次分析现拉的 15 分钟 K 线未识别到明确形态，按中性"
+            : "这次没拉到足够的 15 分钟 K 线，形态层无数据") + wNote("K 线形态（《日本蜡烛图技术》）", patOk),
         counted: patOk,
       },
       {
         name: "信号监控拐点",
         mult: tpOk ? tpFactor : null,
         value: tpOk && tpFav ? fmtMult(tpFactor) + "（本方向拐点概率 " + tpPct(tpFav.prob) + "）" : "无数据",
-        note: tpOk ? tpNoteText : "这次没拉到足够的 15 分钟 K 线（需至少 14 根），拐点层无数据",
+        note: (tpOk ? tpNoteText : "这次没拉到足够的 15 分钟 K 线（需至少 14 根），拐点层无数据") + wNote("信号监控拐点", tpOk),
         counted: tpOk,
       },
       {
         name: "事件日历（🔴 事件）",
         mult: termEvents.length ? eventFactor : null,
         value: termEvents.length ? fmtMult(eventFactor) : "无数据",
-        note: eventNote,
+        note: eventNote + wNote("事件日历（🔴 事件）", termEvents.length > 0),
         counted: termEvents.length > 0,
       },
       {
@@ -1756,14 +1781,15 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
           " 天" +
           (radarStale.w < 1
             ? "，已过期：修正幅度按 ×" + radarStale.w + " 降权向中性收缩（≤3 天全额、4–7 天 ×0.75、8–14 天 ×0.5、更久 ×0.25），上面显示的是降权后的倍数"
-            : "，在 3 天新鲜期内，修正全额计入"),
+            : "，在 3 天新鲜期内，修正全额计入") +
+          wNote("雷达后验", true),
         counted: true,
       },
       {
         name: "雷达关键位",
         mult: lvlSet ? prox : null,
         value: lvlSet ? fmtMult(prox) : "无数据",
-        note: lvlSet
+        note: (lvlSet
           ? lvlTemp
             ? "雷达关键位表里没有这个标的，这一项是临时加的：按本次分析现拉的最近约 20 根 15 分钟 K 线波段高低点当场算出关键位（" +
               [
@@ -1774,7 +1800,8 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
                 .join("；") +
               "），只供本次计算、不进雷达常规覆盖；计算规则与雷达表条目完全相同——关键位与这个挂单价的距离决定（贴着己方关键位 ×0.94，否则 ×1.00）"
             : (lvlSet as RadarLevel).label + "关键位与这个挂单价的距离决定（贴着己方关键位 ×0.94，否则 ×1.00）"
-          : "雷达关键位表里没有这个标的，且这次没拉到足够的 K 线现算关键位，无数据",
+          : "雷达关键位表里没有这个标的，且这次没拉到足够的 K 线现算关键位，无数据") +
+          wNote("雷达关键位", !!lvlSet),
         counted: !!lvlSet,
       },
       {
@@ -1793,21 +1820,23 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
           " 天" +
           (statementStale.w < 1
             ? "，已过期：修正幅度按 ×" + statementStale.w + " 降权向中性收缩（与雷达后验同一套时效规则），上面显示的是降权后的倍数"
-            : "，在 3 天新鲜期内，修正全额计入"),
+            : "，在 3 天新鲜期内，修正全额计入") +
+          wNote("言论监控", true),
         counted: true,
       },
       {
         name: "Polymarket 赔率",
-        mult: polyCounted ? polyFactor : null,
-        value: polyCounted ? fmtMult(polyFactor) : "无数据",
-        note: polyCounted
-          ? "分析时现拉 Gamma 相关市场 " +
-            String(inp.polyUsed ?? 0) +
-            " 个，合成信号 " +
-            ((inp.polySignal ?? 0) >= 0 ? "+" : "") +
-            (inp.polySignal ?? 0).toFixed(2) +
-            "（>0 偏多头方向），权重封顶 [0.93, 1.07]、小于事件层"
-          : "这次没拉到相关市场数据（接口无响应或无匹配市场），无数据",
+        mult: polyCounted ? polyCal : null,
+        value: polyCounted ? fmtMult(polyCal) : "无数据",
+        note:
+          (polyCounted
+            ? "分析时现拉 Gamma 相关市场 " +
+              String(inp.polyUsed ?? 0) +
+              " 个，合成信号 " +
+              ((inp.polySignal ?? 0) >= 0 ? "+" : "") +
+              (inp.polySignal ?? 0).toFixed(2) +
+              "（>0 偏多头方向），权重封顶 [0.93, 1.07]、小于事件层"
+            : "这次没拉到相关市场数据（接口无响应或无匹配市场），无数据") + wNote("Polymarket 赔率", polyCounted),
         counted: polyCounted,
       },
       {
@@ -1816,7 +1845,7 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
         value: liq.counted
           ? fmtMult(liq.mult) + "（段内" + (dir === "long" ? "买盘" : "卖盘") + "占同侧总量 " + (liq.share * 100).toFixed(1) + "%）"
           : "无数据",
-        note: liq.counted
+        note: (liq.counted
           ? "分析时现拉 Hyperliquid 订单簿（l2Book，不画图、只进概率计算）：" +
             (dir === "long" ? "做多看买盘" : "做空看卖盘") +
             "——挂单价 " +
@@ -1834,7 +1863,8 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
             " 的 " +
             (liq.share * 100).toFixed(1) +
             "%（比重按该标的自己的盘口规模算、天然自适应）；盘厚下调、盘薄上调被止损概率，倍数＝1.06 − 比重×0.24、封顶 [0.94, 1.06]（比重 25% 为中性），权重低于事件日历与雷达后验、只做修正不做裁决"
-          : "这次没拉到 Hyperliquid 订单簿（接口无响应或该标的不在 Hyperliquid），无数据",
+          : "这次没拉到 Hyperliquid 订单簿（接口无响应或该标的不在 Hyperliquid），无数据") +
+          wNote("盘口流动性", liq.counted),
         counted: liq.counted,
       },
     ];

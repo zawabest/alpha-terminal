@@ -47,6 +47,46 @@ import {
 } from "/home/hatch/workspace/ts-spaces/tou-yan-zhong-duan-kai-cang-fu-zhu-rong-he-ban/client/src/full-engine.ts";
 import { readFileSync } from "node:fs";
 
+/* 每周回测校准权重：setFactorWeights 写 app_state 的同时经特权契约同步写
+   hidden_files/fusion-ronghe/factor_weights.json（完整 9 键）；本运行器每次
+   分析前现读该文件进引擎。文件缺失/损坏时按全 1.0（引擎缺省），分析照常跑。
+   注意：agent 经 invoke 调 setFactorWeights 时特权写文件不通（fileSynced=false，
+   invoke 通道一律不执行特权契约——同轮 getState 的 fileConfirmed 全 false、
+   eventsMarkdown=null 即此限制），那种情况下权重文件由调用方按返回的合并
+   权重直接补写，app_state 仍是事实源。 */
+const FACTOR_WEIGHTS_FILE =
+  "/home/hatch/workspace/goals/goal/hidden_files/fusion-ronghe/factor_weights.json";
+const FACTOR_WEIGHT_KEYS = [
+  "波动修正",
+  "K 线形态（《日本蜡烛图技术》）",
+  "信号监控拐点",
+  "事件日历（🔴 事件）",
+  "雷达后验",
+  "雷达关键位",
+  "言论监控",
+  "Polymarket 赔率",
+  "盘口流动性",
+];
+function loadFactorWeights(): Record<string, number> {
+  try {
+    const raw = JSON.parse(readFileSync(FACTOR_WEIGHTS_FILE, "utf8")) as Record<
+      string,
+      unknown
+    >;
+    const out: Record<string, number> = {};
+    for (const k of FACTOR_WEIGHT_KEYS) {
+      const v = raw?.[k];
+      out[k] =
+        typeof v === "number" && Number.isFinite(v)
+          ? Math.min(2, Math.max(0.25, v))
+          : 1;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 function out(obj: unknown): void {
   process.stdout.write(JSON.stringify(obj) + "\n");
 }
@@ -144,6 +184,7 @@ async function runOnce(args: Args): Promise<RunResult> {
   }
 
   const derived = deriveLevels(candles, cur);
+  const factorWeights = loadFactorWeights();
   const baseInput = {
     symbol,
     cur,
@@ -165,6 +206,7 @@ async function runOnce(args: Args): Promise<RunResult> {
     manualResist: false,
     noteSourceLabel: "",
     termEvents: DEFAULT_TERM_EVENTS,
+    factorWeights,
     candles,
     book,
     time: Date.now(),
@@ -247,6 +289,7 @@ async function runOnce(args: Args): Promise<RunResult> {
     cur,
     atrPct,
     feePct,
+    factorWeights,
     signalFactor,
     strength,
     recommended,
