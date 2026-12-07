@@ -125,7 +125,9 @@ export function blockedReason(c: Check): string {
 
 /* 一条融合判定提醒的详情：K 线图 + 信号证据 + 分析三部分（AnaParts）；
    方向一致（matched）时底部带「盯盘」入口（watchSlot）。live=true 时
-   K 线窗口延到当前时刻并持续重拉（结论卡片移入正在盯盘后用）。
+   K 线窗口延到当前时刻并持续重拉：最近提醒详情与结论卡片移入正在
+   盯盘后都传 live，图里画的都是最新 48 根、打开期间每 30 秒更新
+   （2026-12-07 用户定版，取代此前提醒生成时的快照图）。
    slim=true 是移入正在盯盘后的简化详情（2026-12-04 用户定版）：只留
    K 线图与推荐方向那一张小卡片，信号证据、当时输入、推荐候选价、
    双向探测汇总都不再显示（只删显示，判定与分析数据不动）。 */
@@ -281,7 +283,10 @@ export function CheckItem({
       >
         {open ? "收起详情" : "展开详情"}
       </button>
-      {open && <CheckDetail c={c} watchSlot={watchSlot} />}
+      {/* 最近提醒详情的 K 线图传 live：打开时拉最新 48 根、打开期间
+          每 30 秒跟价格刷新同节奏更新（2026-12-07 用户定版）；详情
+          只在展开时才挂载，收起即停拉。 */}
+      {open && <CheckDetail c={c} watchSlot={watchSlot} live />}
     </li>
   );
 }

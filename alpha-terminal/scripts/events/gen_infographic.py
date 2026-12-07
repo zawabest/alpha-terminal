@@ -142,36 +142,46 @@ DIRECTIONS = [
 
 # Expected (not yet published) direction, one-to-one onto assets, based on
 # the consensus / current trajectory stated in the table (see docstring).
-# 2026-12-05 round (window unchanged: 11-30 ~ 12-11; Saturday, no
-# window shift): TWO rows landed since yesterday and move to
-# DIRECTIONS (removed from EXPECTED below) - Nov nonfarm -6,000 (cons
-# +80k, Bloomberg 80 economists none expected a drop; Oct revised to
-# +144k, Sep to +3k, combined -78k; jobless 4.0% vs 4.1% exp, wages
-# +0.2% m/m vs +0.3% exp) -> big downside miss -> dovish ->
-# stocks/2Y bullish. Michigan Dec prelim 55.7 (cons 53.0, Nov final
-# 51.5), 10-month high; expectations 58.8, current 50.8; 1y inflation
-# expectations 3.5% (was 3.7%), 5-10y 3.2% (was 3.3%) -> beat +
-# softer inflation expectations -> stocks/consumer bullish.
-# FTSE row updated: Dec 4 final preliminary list published (~125
-# companies expected to join Russell 2000, incl. 18 IPOs; largest
-# addition BillionToOne); expected direction unchanged (neutral).
-# US-Iran 12-05 update: IRGC Friday claimed 3 more tankers hit mines
-# Thu night (2 north of Khasab, 1 eastern strait; unverified, may
-# overlap Dec 3 claim); CENTCOM destroyed a 2nd Iranian mine-laying
-# sea drone Dec 3; Houthis claimed 4 strikes on Saudi targets Thu;
-# Brent Dec 4 ~$91.37 (-1.69%), week -~4-5%; Hormuz flows ~53% of
-# prewar; IMO 150 attacks through Dec 2, 26 seafarer deaths ->
-# oil/gold bullish expected (unchanged). Ukraine 12-05 update: Dec 4
-# EU+E5+NATO+Ukraine virtual consultation with Witkoff/Kushner/
-# Grynkewich, joint statement fully aligned, talks should start ASAP
-# at envoy level incl. Europe, called on Russia to agree a date;
-# Rubio Dec 2 in Brussels said Russia not serious about a deal,
-# contrasting Trump team line; next trilateral round still undated
-# -> oil/gold bearish expected (unchanged). Weekend Dec 5-6: no US
-# releases scheduled; Fed blackout in effect to Dec 10. PPI Nov is
-# Dec 15, outside window, NOT added. All other directions unchanged
-# from 2026-12-04.
+# 2026-12-07 round (MONDAY window shift: 12-07 ~ 12-18): 11 published rows
+# (12-01..12-06) drop out of the window; 14 rows carried verbatim
+# (12-07..12-11); 15 new tail rows added. New rows and their expected
+# directions: FERC ruling on PJM-auction halt (by 12-08; base case
+# complaint rejected, auction opens on cap -> power bullish, data
+# centers bearish, same as PJM); SpaceX Colossus 3 county vote 12-09
+# (conditional approval likely -> power + data centers bullish);
+# Ciena Q4 12-10 pre-open (optical demand strong -> bullish);
+# Huang reply to Warren/Wyden due 12-14 (no new bombshell expected ->
+# neutral); PPI Nov 12-15 (Oct core +0.5% still hot -> bearish);
+# Anthropic ~303m-share lockup expiry 12-15 (supply overhang -> AI
+# stocks / stocks bearish); retail sales Nov 12-16 (resilient
+# consumption -> bullish); LPSC vote 12-16 (approval likely ->
+# power + data centers bullish); ECB decision 12-17 (hold expected ->
+# neutral); housing starts Nov 12-17 (no consensus call -> neutral);
+# Lutnick Senate testimony 12-17 (no new bombshell expected ->
+# neutral); Micron Q1 12-18 Beijing (HBM boom, guidance strong ->
+# bullish); Nike Q2 12-18 Beijing (weak consensus, low bar ->
+# neutral); BoJ decision 12-18 (25bp hike near-certain, priced in;
+# hike supports yen, carry-unwind risk for US stocks -> yen bullish,
+# US stocks bearish); Dec quad witching 12-18 (mechanical expiry ->
+# neutral). 23/5 launch row (first overnight session Mon 12-07
+# 10:00 Beijing) stays neutral (market-structure event, no price
+# call). US-Iran 12-07 update: Houthi missile hit Farasan pier Sun
+# (limited damage, no injuries; coalition says Farasan power-station
+# attack thwarted, unverified); UKMTO separate anchor incident off
+# Fujairah Sat; Brent no Sunday settlement, ~$91-92 (Dec 4 $91.63,
+# week ~-4%), WTI ~$83.15; Hormuz flows ~53% of prewar -> oil/gold
+# bullish expected (unchanged). Ukraine 12-07 update: Abu Dhabi
+# trilateral talks ended without breakthrough; Medinsky reaffirmed
+# full territorial claims, proposed bilateral non-aggression pacts
+# with select NATO states; Russia struck Ukrainian energy grid
+# overnight Dec 5-6 (160+ drones/missiles, hundreds of thousands
+# without power in Dnipropetrovsk/Kharkiv); Volker warned against
+# letting talks drift from ceasefire to European security
+# architecture; next round still undated -> oil/gold bearish
+# expected (unchanged). Weekend Dec 5-6: no US releases scheduled;
+# Fed blackout in effect to Dec 10. All other directions unchanged.
 EXPECTED_DIRECTIONS = [
+    ('23/5', [('美股', '中性'), ('ETF', '中性')]),
     ('3 年期国债', [('美债', '利多'), ('美股', '利多')]),
     ('10 年期国债', [('美债', '利多'), ('美股', '利多')]),
     ('FOMC', [('美股', '利空'), ('2Y', '利空')]),
@@ -182,9 +192,24 @@ EXPECTED_DIRECTIONS = [
     ('Costco', [('COST', '利多'), ('消费股', '利多')]),
     ('罗素', [('美股', '中性')]),
     ('DRAM', [('MU', '利空'), ('内存股', '利空')]),
-    ('PJM', [('电力股', '利多'), ('数据中心', '利空')]),
+    ('PJM 2029/30', [('电力股', '利多'), ('数据中心', '利空')]),
     ('台积电', [('TSM', '利多'), ('AI股', '利多')]),
     ('ERCOT', [('电力股', '中性'), ('数据中心', '中性')]),
+    ('FERC', [('电力股', '利多'), ('数据中心', '利空')]),
+    ('Colossus', [('电力股', '利多'), ('数据中心', '利多')]),
+    ('Ciena', [('CIEN', '利多'), ('光通信股', '利多')]),
+    ('Warren', [('NVDA', '中性'), ('AI股', '中性')]),
+    ('PPI', [('美股', '利空'), ('2Y', '利空')]),
+    ('Anthropic', [('AI股', '利空'), ('美股', '利空')]),
+    ('零售销售', [('美股', '利多'), ('消费股', '利多')]),
+    ('LPSC', [('电力股', '利多'), ('数据中心', '利多')]),
+    ('欧洲央行', [('欧元', '中性'), ('美股', '中性')]),
+    ('新屋开工', [('美股', '中性'), ('住房股', '中性')]),
+    ('Lutnick', [('NVDA', '中性'), ('AI股', '中性')]),
+    ('耐克', [('NKE', '中性'), ('消费股', '中性')]),
+    ('美光', [('MU', '利多'), ('内存股', '利多')]),
+    ('日本央行', [('日元', '利多'), ('美股', '利空')]),
+    ('四巫日', [('美股', '中性')]),
     ('美-伊', [('油价', '利多'), ('黄金', '利多')]),
     ('美俄乌', [('油价', '利空'), ('黄金', '利空')]),
 ]

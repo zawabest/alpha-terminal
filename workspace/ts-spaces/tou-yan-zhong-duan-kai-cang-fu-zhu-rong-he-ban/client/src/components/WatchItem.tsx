@@ -54,8 +54,8 @@ export function WatchRules({
    输入/推荐候选价含因子拆解/双向探测汇总整表，以及支撑阻力、投入/
    杠杆/数量）一概不显示（只删显示，快照数据不动）。已结束记录的
    详情维持原样、仍显示这些并还原快照。
-   正在盯盘卡片标题行也不再带来源标注（「来自融合结论/手动分析」是
-   融合版时期的旧名残留，空间已改名控制台）；已结束记录维持原样。
+   卡片标题行不带来源标注（「来自融合结论/手动分析」是融合版时期
+   的旧名残留，空间已改名控制台）：正在盯盘与已结束记录都不显示。
    正在盯盘的只带一个「关闭」按钮：点关闭即停止该笔并把这笔盯盘任务
    本身删掉（从盯盘文件移除、不再盯、从列表移除，不转入已结束区）；
    已结束的只带一个「清除」按钮，另标出结束时间与原因。
@@ -119,15 +119,16 @@ export function WatchItem({
             ) : null}
           </span>
           {isEnded ? (
-            <span className="text-xs font-medium text-[var(--dim)]">已结束</span>
-          ) : (
-            <span className={`text-xs font-medium ${w.filled ? "text-[var(--good)]" : "text-[var(--dim)]"}`}>
-              {w.filled ? "已成交" : "未成交"}
+            <span className="rounded-full bg-[var(--surface-alt)] px-2.5 py-0.5 text-sm font-bold text-[var(--dim)]">
+              已结束
             </span>
-          )}
-          {isEnded && (
-            <span className="text-xs text-[var(--dim)]">
-              {w.source === "fusion" ? "来自融合结论" : "来自手动分析"}
+          ) : w.filled ? (
+            <span className="rounded-full bg-[var(--good)]/15 px-2.5 py-0.5 text-sm font-bold text-[var(--good)]">
+              已成交
+            </span>
+          ) : (
+            <span className="rounded-full bg-[var(--accent)]/15 px-2.5 py-0.5 text-sm font-bold text-[var(--accent)]">
+              未成交
             </span>
           )}
         </div>

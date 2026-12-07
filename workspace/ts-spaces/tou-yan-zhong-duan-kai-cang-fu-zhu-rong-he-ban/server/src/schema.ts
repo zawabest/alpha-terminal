@@ -154,7 +154,9 @@ export const appState = sqliteTable("app_state", {
 // 到保本 / 提前止损含五号与单根砸穿 / 盈利里程碑 / 观察窗到期 / 硬止损），
 // 提醒发融合版自己的旁聊。绝不写原空间的盯盘表与 active-trade.json。
 // analysis_json 存这笔的完整分析快照（AnaData 形状的 JSON），点选这笔
-// 时据此还原三部分分析视图。filled 由 hook 回写文件、getState 合并回库。
+// 时据此还原三部分分析视图。filled / filled_at 以库里这笔为准：核查员
+// 复核成交后调 markWatchFilled 直写库；hook 回写文件、getState 合并
+// 回库只是兜底（空间在后台被挂起时轮询不跑、合并就不发生）。
 export const fusionWatches = sqliteTable("fusion_watches", {
   id: text("id").primaryKey(),
   symbol: text("symbol").notNull(),
@@ -170,6 +172,11 @@ export const fusionWatches = sqliteTable("fusion_watches", {
   quantity: real("quantity"), // 仓位数量 = 投入×杠杆÷挂单价
   leverage: real("leverage"),
   filled: integer("filled").notNull().default(0),
+  // 成交时刻（ms epoch）：fusion-ronghe-trade-watch 核查员复核成交后调
+  // markWatchFilled 直接写库（照 endWatch 的直写模式），成交状态以库里
+  // 这笔为准；页面 30 秒轮询把盯盘文件 fill_ts 合并进库只是兜底。
+  // 未成交时为 null。
+  filledAt: integer("filled_at"),
   ended: integer("ended").notNull().default(0),
   source: text("source", { enum: ["manual", "fusion"] }).notNull().default("manual"),
   checkId: text("check_id"), // source='fusion' 时对应的 fusion_checks.id

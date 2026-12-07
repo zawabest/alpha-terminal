@@ -272,9 +272,10 @@ const watchShape = z.object({
   quantity: z.number().nullable(),
   leverage: z.number().nullable(),
   filled: z.boolean(),
-  // 成交时刻（ms epoch）：来自盯盘文件里 hook 回写的 fill_ts，库里没有
-  // 这一列；文件里没有（未成交 / 文件已被清理）时为 null。页面据此在
-  // K 线图上标成交的那根 K 线。
+  // 成交时刻（ms epoch）：以库里 filled_at 为准（核查员调
+  // markWatchFilled 直写）；库里还没有时兜底取盯盘文件里 hook 回写的
+  // fill_ts 并顺带合并回库；未成交时为 null。页面据此在 K 线图上标
+  // 成交的那根 K 线。
   fillTs: z.number().nullable(),
   fileConfirmed: z.boolean(),
   source: z.enum(["manual", "fusion"]),
@@ -307,6 +308,12 @@ const stopResponse = z.object({
 const recordResponse = z.object({
   ok: z.literal(true),
   checkId: z.string(),
+});
+
+const markFilledResponse = z.object({
+  ok: z.literal(true),
+  watchId: z.string(),
+  filledAt: z.number(),
 });
 
 const correctFusionCheckResponse = z.object({
@@ -1289,7 +1296,7 @@ export const Actions = {
 
   endWatch: defineAction({
     description:
-      "把一笔盯盘单标记为已结束（fusion-ronghe-trade-watch 的核查员在终态触发——止损命中 stop_hit 或观察窗到期 window_expired——核实并通知用户后调用，reason 写触发名）：数据库标记结束并存下原因、转入已结束记录保留展示（不悄悄消失，等用户手动清除），盯盘文件里那一笔原地标记 ended=true，其他笔不动。非终态触发（成交/保本/提前止损/盈利里程碑）不要调这个：成交状态由 hook 脚本回写文件、页面自动合并。",
+      "把一笔盯盘单标记为已结束（fusion-ronghe-trade-watch 的核查员在终态触发——止损命中 stop_hit 或观察窗到期 window_expired——核实并通知用户后调用，reason 写触发名）：数据库标记结束并存下原因、转入已结束记录保留展示（不悄悄消失，等用户手动清除），盯盘文件里那一笔原地标记 ended=true，其他笔不动。非终态触发（成交/保本/提前止损/盈利里程碑）不要调这个：成交走 markWatchFilled 直写库。",
     request: z.object({
       watchId: z.string().min(1).max(80),
       reason: z.string().max(120).optional(),
@@ -1300,6 +1307,34 @@ export const Actions = {
       const sync = await endWatchInternal(ctx, args.watchId, args.reason ?? null);
       ctx.invalidateQueries();
       return { ok: true, fileSynced: sync.fileSynced, syncQueued: sync.syncQueued };
+    },
+  }),
+
+  markWatchFilled: defineAction({
+    description:
+      "把一笔盯盘单标记为已成交并写入成交时间（fusion-ronghe-trade-watch 的核查员复核确认挂单成交后调用，filledAt 传成交时刻 ms epoch；不传则记调用时刻）。只写数据库这一笔的 filled 与 filled_at 两列：不改其他字段、不动盯盘文件、不发通知、不结束盯盘（这笔继续盯）。成交状态以库里这笔为准——此前成交回库只有页面 30 秒轮询合并盯盘文件这一条路，空间在后台被挂起时合并就不发生、界面一直显示未成交；本动作照 endWatch 的直写模式补上。watchId 不存在时抛错、什么都不改。已标记成交的重复调用只刷新成交时间，不报错。",
+    request: z.object({
+      watchId: z.string().min(1).max(80),
+      filledAt: z.number().int().positive().optional(),
+    }),
+    response: markFilledResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof markFilledResponse>> => {
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select({ id: schema.fusionWatches.id })
+        .from(schema.fusionWatches)
+        .where(eq(schema.fusionWatches.id, args.watchId))
+        .limit(1);
+      if (!rows[0]) {
+        throw new Error(`盯盘单不存在：${args.watchId}`);
+      }
+      const filledAt = args.filledAt ?? Date.now();
+      await db
+        .update(schema.fusionWatches)
+        .set({ filled: 1, filledAt })
+        .where(eq(schema.fusionWatches.id, args.watchId));
+      ctx.invalidateQueries();
+      return { ok: true, watchId: args.watchId, filledAt };
     },
   }),
 
@@ -1464,20 +1499,33 @@ export const Actions = {
       const watchOut: z.infer<typeof watchShape>[] = [];
       const endedOut: z.infer<typeof watchShape>[] = [];
       for (const row of watchRows) {
+        // 成交状态以库里这笔为准（核查员复核成交后调 markWatchFilled
+        // 直写库）；盯盘文件里 hook 的回写只作兜底合并——文件标了成交
+        // 而库里还没有时才补进库（含成交时间），库里已有的不被文件覆盖。
         let filled = row.filled === 1;
         let ended = row.ended === 1;
         const ft = ftById.get(row.id);
+        const fileFillTs =
+          ft && typeof ft.fill_ts === "number" && ft.fill_ts > 0
+            ? ft.fill_ts
+            : null;
         if (ft) {
           if (ft.filled === true) filled = true;
           if (ft.ended === true) ended = true;
         }
+        const filledAt = row.filledAt ?? (filled ? fileFillTs : null);
         let endedAt = row.endedAt;
-        if ((filled && row.filled !== 1) || (ended && row.ended !== 1)) {
+        if (
+          (filled && row.filled !== 1) ||
+          (ended && row.ended !== 1) ||
+          (filled && row.filledAt == null && filledAt != null)
+        ) {
           endedAt = ended && row.ended !== 1 ? Date.now() : row.endedAt;
           await db
             .update(schema.fusionWatches)
             .set({
               filled: filled ? 1 : row.filled,
+              filledAt: filledAt ?? row.filledAt,
               ended: ended ? 1 : row.ended,
               endedAt,
             })
@@ -1498,10 +1546,7 @@ export const Actions = {
           quantity: row.quantity,
           leverage: row.leverage,
           filled,
-          fillTs:
-            ft && typeof ft.fill_ts === "number" && ft.fill_ts > 0
-              ? ft.fill_ts
-              : null,
+          fillTs: filledAt,
           fileConfirmed: !!ft,
           source: row.source,
           checkId: row.checkId,
