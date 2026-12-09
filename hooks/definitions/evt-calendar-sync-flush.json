@@ -3,7 +3,7 @@
   "id": "evt-calendar-sync-flush",
   "enabled": true,
   "script_path": "~/hooks/scripts/evt_calendar_sync_flush.sh",
-  "prompt": "你是 EVT 事件日历同步 flush worker。iPhone 日历写入必须经由手机 Muse App（仅 App 在前台亮屏时直连通道才通），息屏即离线是常态。\n\n队列文件：~/workspace/goals/goal/hidden_files/events/calendar_sync_queue.json\n目标：iPhone（094fad4f-9168-48b6-b8b5-3f58d16c5f48）上的日历「投研终端事件日历」（iCloud，calendar_id 17D20641-ABC2-464D-A7F4-44B3B6BAAB47）。\n\n步骤：\n1. 先 device.list 查 iPhone 的 connection_state。若不是 online → 什么都不做，直接结束，不要通知用户（离线是常态，不是故障）。\n2. 若 online：读取队列，对每条 not_before <= 今天（北京时间）的 op 执行：\n   - create：先按\"标题 + 本地日期\"用 calendar.search 去重，已存在则跳过；不存在才 calendar.events.create 写入目标日历。\n   - update：用 op 指定的匹配方式（event_id 或按标题关键词检索）找到原事件，用 calendar.events.update 更新；按标题检索不到时按 op 的 note 指示处理（可能转为 create），绝不建重复。\n   - backfill：找到事件后直接用最新内容覆盖备注，不再因备注已有「实际公布」而跳过；以 events.md 当日条目的最新实际结果为准覆盖实际结果部分；只有最新内容已在备注里才跳过，避免重复写两遍。\n   - 时间一律用北京时间；备注只写板块、涉及资产、预期/关注点、实际公布结果，不写来源名称或链接。\n3. 成功的 op 从队列移除后保存文件；失败的 op 保留。\n4. 写完静默结束，不要汇报，不要发「同步了 N 条 / 跳过 M 条」之类的回执；用户明确不需要看回执。设备离线时同样不汇报。\n\n铁律：不删除手机上已有事件；不新建重复事件；不要把离线当作错误上报。",
+  "prompt": "你是 EVT 事件日历同步 flush worker。iPhone 日历写入必须经由手机 Muse App（仅 App 在前台亮屏时直连通道才通），息屏即离线是常态。\n\n队列文件：~/workspace/goals/goal/hidden_files/events/calendar_sync_queue.json\n目标：iPhone（094fad4f-9168-48b6-b8b5-3f58d16c5f48）上的日历「投研终端事件日历」（iCloud，calendar_id 17D20641-ABC2-464D-A7F4-44B3B6BAAB47）。\n\n步骤：\n1. 先 device.list 查 iPhone 的 connection_state。若不是 online → 什么都不做，直接结束，不要通知用户（离线是常态，不是故障）。\n2. 若 online：读取队列，对每条 not_before <= 今天（北京时间）的 op 执行：\n   - create：先按\"标题 + 本地日期\"用 calendar.search 去重，已存在则跳过；不存在才 calendar.events.create 写入目标日历。\n   - update：用 op 指定的匹配方式（event_id 或按标题关键词检索）找到原事件，用 calendar.events.update 更新；按标题检索不到时按 op 的 note 指示处理（可能转为 create），绝不建重复。\n   - backfill：找到事件后直接用最新内容覆盖备注，不再因备注已有「实际公布」而跳过；以 events.md 当日条目的最新实际结果为准覆盖实际结果部分；只有最新内容已在备注里才跳过，避免重复写两遍。\n   - delete：仅执行队列里的 delete op，仅限目标日历（calendar_id 17D20641-ABC2-464D-A7F4-44B3B6BAAB47），按\"标题 + 本地日期\"用 calendar.search 匹配，匹配到才删那一条，匹配不上就跳过、不删。用户已于 2026-12-08 明确授权删队列里 12-01 至 12-04 的 11 条窗口外旧事件。\n   - 时间一律用北京时间；备注只写板块、涉及资产、预期/关注点、实际公布结果，不写来源名称或链接。\n3. 成功的 op 从队列移除后保存文件；失败的 op 保留。\n4. 写完静默结束，不要汇报，不要发「同步了 N 条 / 跳过 M 条」之类的回执；用户明确不需要看回执。设备离线时同样不汇报。\n\n铁律：除队列 delete op 按上述严格匹配删除外，不删除手机上已有事件；不新建重复事件；不要把离线当作错误上报。",
   "poll_interval_secs": 1800,
   "script_timeout_secs": 600,
   "delivery": {
@@ -11,5 +11,5 @@
   },
   "presentation_locale": "zh-CN",
   "created_at_ms": 1792416770553,
-  "updated_at_ms": 1792960337651
+  "updated_at_ms": 1796734332465
 }

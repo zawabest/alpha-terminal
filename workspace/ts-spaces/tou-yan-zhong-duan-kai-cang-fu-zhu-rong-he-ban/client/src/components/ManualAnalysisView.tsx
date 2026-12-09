@@ -70,12 +70,16 @@ export function DirChoiceSwitch({
   );
 }
 
-/* 手动分析结果：三部分呈现（当时输入 / 候选价卡片 / 双向探测汇总）。
-   方向选择只有一组，在上方布防区表单里（DirChoiceSwitch 与这里共用
-   同一个 choiceDir 状态）：分析后在表单里切换方向，这里随 anaDir 立即
-   换方向显示，不重拉行情；「盯盘这一单」也按表单里当前选中的方向建单。
-   第二部分挂单价可编辑（改后由 App 的防抖 effect 用同一份 ctx 本地
-   重算）。 */
+/* 手动分析结果呈现（2026-12-08 用户定版顺序）：顶部标题与当时输入
+   不动，其下依次是——盯盘/清理按钮行、可改的挂单价、双向探测汇总、
+   当前方向的候选价列表与概率因子拆解。方向选择在上方布防区表单里
+   （DirChoiceSwitch 与这里共用同一个 choiceDir 状态）；双向汇总里的
+   做多/做空卡片也能点，点哪张就切到哪个方向（走同一个 onDirChange），
+   挂单价、候选价列表与因子拆解随 anaDir 立即换方向显示，不重拉行情；
+   「盯盘这一单」按当前选中方向建单。挂单价改后由 App 的防抖 effect
+   用同一份 ctx 本地重算。挂单价下方原有一组明细行（初始止损 / 保本价 /
+   止损距离 / 数量 / 所需保证金 / 止损金额 / 被止损概率 / 亏损期望）与
+   双向探测汇总重复，已去掉——这些数看汇总里对应方向那张卡。 */
 export function ManualAnalysisView({
   m,
   dir,
@@ -85,6 +89,7 @@ export function ManualAnalysisView({
   onWatch,
   watchPending,
   onClear,
+  onDirChange,
 }: {
   m: ManualAna;
   dir: FullDir;
@@ -94,6 +99,7 @@ export function ManualAnalysisView({
   onWatch: () => void;
   watchPending: boolean;
   onClear: () => void;
+  onDirChange: (d: FullDir) => void;
 }) {
   const out = dir === "long" ? m.long : m.short;
   const err = dir === "long" ? m.longErr : m.shortErr;
@@ -107,7 +113,7 @@ export function ManualAnalysisView({
           {fmtTimeBJ(m.ctx.time)}（北京时间）· 不计信号因子 · 不启动监控
         </span>
         {m.recommended !== "tie" ? (
-          <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-xs font-semibold text-black">
+          <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-xs font-semibold text-[var(--on-accent)]">
             推荐{m.recommended === "long" ? "做多" : "做空"}
           </span>
         ) : (
@@ -117,7 +123,7 @@ export function ManualAnalysisView({
         )}
       </div>
 
-      {/* 第一部分：当时输入 */}
+      {/* 当时输入（不动） */}
       <div className="rounded-lg bg-[var(--surface-alt)] p-3">
         <div className="text-xs font-medium text-[var(--dim)]">当时输入（表单）</div>
         <dl className="mt-1 text-sm">
@@ -144,37 +150,38 @@ export function ManualAnalysisView({
         </dl>
       </div>
 
-      {/* 第二部分：候选价卡片（可切方向、挂单价可编辑） */}
-      <div className="rounded-lg border border-[var(--border)] p-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-medium">候选价</span>
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            {/* 建单进行中只在按钮旁出小提示，按钮文案与可点状态不变。 */}
-            {watchPending && (
-              <span aria-live="polite" className="text-sm text-[var(--dim)]">
-                建单中…
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={onWatch}
-              disabled={!out}
-              className="flex h-11 min-h-11 w-28 shrink-0 items-center justify-center rounded-[var(--radius)] bg-[var(--accent)] px-3 text-sm font-semibold text-black disabled:opacity-40"
-            >
-              盯盘这一单
-            </button>
-            <button
-              type="button"
-              onClick={onClear}
-              aria-label="清理分析结果"
-              className="flex h-11 min-h-11 w-28 shrink-0 items-center justify-center rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-alt)] px-3 text-sm font-semibold text-[var(--text)]"
-            >
-              清理
-            </button>
-          </div>
+      {/* 盯盘 / 清理按钮行（重排后区块的最上面） */}
+      <div className="flex items-center gap-2">
+        {/* 建单进行中只在按钮旁出小提示，按钮文案与可点状态不变。 */}
+        {watchPending && (
+          <span aria-live="polite" className="text-sm text-[var(--dim)]">
+            建单中…
+          </span>
+        )}
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={onWatch}
+            disabled={!out}
+            className="flex h-11 min-h-11 w-28 shrink-0 items-center justify-center rounded-[var(--radius)] bg-[var(--accent)] px-3 text-sm font-semibold text-[var(--on-accent)] disabled:opacity-40"
+          >
+            盯盘这一单
+          </button>
+          <button
+            type="button"
+            onClick={onClear}
+            aria-label="清理分析结果"
+            className="flex h-11 min-h-11 w-28 shrink-0 items-center justify-center rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-alt)] px-3 text-sm font-semibold text-[var(--text)]"
+          >
+            清理
+          </button>
         </div>
+      </div>
+
+      {/* 挂单价（可改，改后自动重算；是当前显示方向那一侧的价） */}
+      <div className="rounded-lg border border-[var(--border)] p-3">
         {out && eff ? (
-          <div className="mt-2">
+          <div>
             <label className="mb-1 block text-xs text-[var(--dim)]" htmlFor={`ana-entry-${dir}`}>
               挂单价（可改，改后自动重算）
             </label>
@@ -189,70 +196,50 @@ export function ManualAnalysisView({
               推荐价 {fmtPrice(out.best.entry)}
               {isManualEntry ? " · 当前是你改的价" : ""}
             </p>
-            <dl className="mt-1 text-sm">
-              <Row k="初始止损" v={fmtPrice(eff.r.stop)} />
-              <Row k="保本价" v={fmtPrice(out.analysis.bePrice)} />
-              <Row k="止损距离" v={`${eff.r.stopDistPct.toFixed(2)}%`} />
-              <Row k="数量" v={eff.r.qty.toFixed(4)} />
-              <Row k="所需保证金" v={`${eff.r.needMargin.toLocaleString("en-US")} USDC`} />
-              <Row k="止损金额" v={`-${eff.r.stopAmount.toFixed(2)} USDC`} />
-              <Row k="被止损概率" v={fmtPct1(eff.r.pStop)} />
-              <Row k="亏损期望" v={`-${Math.abs(eff.r.expLoss).toFixed(2)} USDC`} />
-            </dl>
-            <div className="mt-2 border-t border-[var(--border)] pt-2">
-              <div className="text-xs font-medium text-[var(--dim)]">候选价（按亏损期望从低到高）</div>
-              <ul className="mt-1 space-y-1 text-sm">
-                {out.candidates.map((cand, i) => (
-                  <li key={i} className="flex flex-wrap items-baseline gap-x-2">
-                    <span className="font-mono">{fmtPrice(cand.entry)}</span>
-                    <span className="text-xs text-[var(--dim)]">{cand.label}</span>
-                    {cand === out.best && (
-                      <span className="text-xs font-semibold text-[var(--accent)]">★ 推荐价</span>
-                    )}
-                    {cand === out.eff && <span className="text-xs text-[var(--good)]">生效</span>}
-                    <span className="ml-auto font-mono text-xs text-[var(--dim)]">
-                      亏损期望 -{Math.abs(cand.r.expLoss).toFixed(2)} · 被止损 {fmtPct1(cand.r.pStop)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div className="mt-2 border-t border-[var(--border)] pt-2">
-              <div className="text-xs font-medium text-[var(--dim)]">概率因子拆解（生效价这一档）</div>
-              <ul className="divide-y divide-[var(--border)]">
-                {eff.r.factors.map((f, i) => (
-                  <FactorItem key={i} f={f} />
-                ))}
-              </ul>
-            </div>
           </div>
         ) : (
-          <p className="mt-2 text-sm text-[var(--dim)]">
+          <p className="text-sm text-[var(--dim)]">
             这一方向没有可交易候选价{err ? `（${err}）` : ""}。
           </p>
         )}
       </div>
 
-      {/* 第三部分：双向探测汇总（每边取最终生效价那一档） */}
+      {/* 双向探测汇总（每边取最终生效价那一档）：卡片可点，点哪张就把
+          显示方向切到哪边，下面的候选价列表与因子拆解跟着换。 */}
       <div className="rounded-lg bg-[var(--surface-alt)] p-3">
-        <div className="text-xs font-medium text-[var(--dim)]">双向探测汇总</div>
+        <div className="text-xs font-medium text-[var(--dim)]">双向探测汇总（点卡片切换方向）</div>
         <div className="mt-2 grid gap-3 sm:grid-cols-2">
           {(["long", "short"] as const).map((d) => {
             const o = d === "long" ? m.long : m.short;
             const isRec = m.recommended === d;
+            const isSel = dir === d;
             return (
               <div
                 key={d}
-                className={`rounded-lg border p-3 ${isRec ? "border-[var(--accent)]" : "border-[var(--border)]"}`}
+                role="button"
+                tabIndex={0}
+                aria-pressed={isSel}
+                aria-label={`显示${d === "long" ? "做多" : "做空"}方向的候选价`}
+                onClick={() => onDirChange(d)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onDirChange(d);
+                  }
+                }}
+                className={`cursor-pointer rounded-lg border p-3 ${isSel ? "border-[var(--accent)]" : "border-[var(--border)]"}`}
               >
                 <div className="flex items-center gap-2 text-sm font-semibold">
                   <span className={d === "long" ? "text-[var(--good)]" : "text-[var(--bad)]"}>
                     {d === "long" ? "▲ 做多" : "▼ 做空"}
                   </span>
                   {isRec && (
-                    <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-xs font-semibold text-black">
+                    <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-xs font-semibold text-[var(--on-accent)]">
                       ★ 推荐方向
                     </span>
+                  )}
+                  {isSel && (
+                    <span className="ml-auto text-xs font-medium text-[var(--accent)]">当前显示</span>
                   )}
                 </div>
                 {o ? (
@@ -280,6 +267,39 @@ export function ManualAnalysisView({
           单边手续费 {m.ctx.feePct}%（双边计入保本）
         </p>
       </div>
+
+      {/* 候选价列表 + 概率因子拆解（最下面，按上方汇总选中的方向显示） */}
+      {out && eff && (
+        <div className="rounded-lg border border-[var(--border)] p-3">
+          <div className="text-sm font-medium">
+            候选价 · {dir === "long" ? "做多" : "做空"}
+            <span className="ml-2 text-xs font-normal text-[var(--dim)]">按亏损期望从低到高</span>
+          </div>
+          <ul className="mt-1 space-y-1 text-sm">
+            {out.candidates.map((cand, i) => (
+              <li key={i} className="flex flex-wrap items-baseline gap-x-2">
+                <span className="font-mono">{fmtPrice(cand.entry)}</span>
+                <span className="text-xs text-[var(--dim)]">{cand.label}</span>
+                {cand === out.best && (
+                  <span className="text-xs font-semibold text-[var(--accent)]">★ 推荐价</span>
+                )}
+                {cand === out.eff && <span className="text-xs text-[var(--good)]">生效</span>}
+                <span className="ml-auto font-mono text-xs text-[var(--dim)]">
+                  亏损期望 -{Math.abs(cand.r.expLoss).toFixed(2)} · 被止损 {fmtPct1(cand.r.pStop)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-2 border-t border-[var(--border)] pt-2">
+            <div className="text-xs font-medium text-[var(--dim)]">概率因子拆解（生效价这一档）</div>
+            <ul className="divide-y divide-[var(--border)]">
+              {eff.r.factors.map((f, i) => (
+                <FactorItem key={i} f={f} />
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

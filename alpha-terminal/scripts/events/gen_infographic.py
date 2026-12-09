@@ -1,4 +1,4 @@
-# 规范模板（统一库）：EVT 事件日历信息图生成器。来源：hidden_files/events/2026-12-05/gen_infographic.py（最新版）。
+# 规范模板（统一库）：EVT 事件日历信息图生成器。来源：hidden_files/events/2026-12-08/gen_infographic.py（最新版）。
 # 用法：每轮复制本文件到本轮归档目录 hidden_files/events/<YYYY-MM-DD>/gen_infographic.py，替换数据/日期与 BASE/OUT 路径为本轮后运行；
 # 不要从上一轮目录复制。模板本身有改动时，同步更新本文件并提交。
 #!/usr/bin/env python3
@@ -37,9 +37,9 @@ from collections import OrderedDict
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
-BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-05')
+BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-09')
 SRC = BASE / 'events.md'
-OUT_V = BASE / 'infographic_20261205_v2.png'
+OUT_V = BASE / 'infographic_20261209_v2.png'
 OUT_C = BASE / 'infographic.png'
 FONT = '/home/hatch/.fonts/NotoSansSC.ttf'
 W = 2560
@@ -138,52 +138,44 @@ DIRECTIONS = [
     ('参议院银行委员会', [('NVDA', '中性'), ('AI股', '中性')]),
     ('非农', [('美股', '利多'), ('2Y', '利多')]),
     ('密歇根', [('美股', '利多'), ('消费股', '利多')]),
+    ('23/5', [('美股', '中性'), ('ETF', '中性')]),
+    ('3 年期国债', [('美债', '利多'), ('美股', '利多')]),
+    ('FERC', [('电力股', '利多'), ('数据中心', '利空')]),
+    ('10 年期国债', [('美债', '利多'), ('美股', '利多')]),
+    ('SpaceX', [('SPCX', '利多'), ('美股', '中性')]),
 ]
 
 # Expected (not yet published) direction, one-to-one onto assets, based on
 # the consensus / current trajectory stated in the table (see docstring).
-# 2026-12-07 round (MONDAY window shift: 12-07 ~ 12-18): 11 published rows
-# (12-01..12-06) drop out of the window; 14 rows carried verbatim
-# (12-07..12-11); 15 new tail rows added. New rows and their expected
-# directions: FERC ruling on PJM-auction halt (by 12-08; base case
-# complaint rejected, auction opens on cap -> power bullish, data
-# centers bearish, same as PJM); SpaceX Colossus 3 county vote 12-09
-# (conditional approval likely -> power + data centers bullish);
-# Ciena Q4 12-10 pre-open (optical demand strong -> bullish);
-# Huang reply to Warren/Wyden due 12-14 (no new bombshell expected ->
-# neutral); PPI Nov 12-15 (Oct core +0.5% still hot -> bearish);
-# Anthropic ~303m-share lockup expiry 12-15 (supply overhang -> AI
-# stocks / stocks bearish); retail sales Nov 12-16 (resilient
-# consumption -> bullish); LPSC vote 12-16 (approval likely ->
-# power + data centers bullish); ECB decision 12-17 (hold expected ->
-# neutral); housing starts Nov 12-17 (no consensus call -> neutral);
-# Lutnick Senate testimony 12-17 (no new bombshell expected ->
-# neutral); Micron Q1 12-18 Beijing (HBM boom, guidance strong ->
-# bullish); Nike Q2 12-18 Beijing (weak consensus, low bar ->
-# neutral); BoJ decision 12-18 (25bp hike near-certain, priced in;
-# hike supports yen, carry-unwind risk for US stocks -> yen bullish,
-# US stocks bearish); Dec quad witching 12-18 (mechanical expiry ->
-# neutral). 23/5 launch row (first overnight session Mon 12-07
-# 10:00 Beijing) stays neutral (market-structure event, no price
-# call). US-Iran 12-07 update: Houthi missile hit Farasan pier Sun
-# (limited damage, no injuries; coalition says Farasan power-station
-# attack thwarted, unverified); UKMTO separate anchor incident off
-# Fujairah Sat; Brent no Sunday settlement, ~$91-92 (Dec 4 $91.63,
-# week ~-4%), WTI ~$83.15; Hormuz flows ~53% of prewar -> oil/gold
-# bullish expected (unchanged). Ukraine 12-07 update: Abu Dhabi
-# trilateral talks ended without breakthrough; Medinsky reaffirmed
-# full territorial claims, proposed bilateral non-aggression pacts
-# with select NATO states; Russia struck Ukrainian energy grid
-# overnight Dec 5-6 (160+ drones/missiles, hundreds of thousands
-# without power in Dnipropetrovsk/Kharkiv); Volker warned against
-# letting talks drift from ceasefire to European security
-# architecture; next round still undated -> oil/gold bearish
-# expected (unchanged). Weekend Dec 5-6: no US releases scheduled;
-# Fed blackout in effect to Dec 10. All other directions unchanged.
+# 2026-12-09 round (Wed, window unchanged 12-07 ~ 12-18): 2 rows newly
+# published (10Y auction, SpaceX lockup) -> moved/added to DIRECTIONS:
+# 10Y stopped through 0.9bp, b/c 2.64, indirects 73.4%, dealers only
+# 4.0% (2nd lowest on record) -> bonds/stocks bullish; SpaceX 180-day
+# lockup ended after US close 12-08, up to 797.6m shares (~$102bn,
+# ~5.9% of shares) tradeable from 12-09, Musk ~6.4bn locked to
+# 2027-06-12, Tesla-SpaceX merger talks ended 12-07, SPCX +~5% on
+# 12-08 -> SPCX bullish, US stocks neutral (new row, not in prior
+# rounds: prospectus-known date missed by earlier scans). FOMC row:
+# CME FedWatch Dec +25bp ~94.6% (12-08, Polymarket ~97.8%), Reuters
+# poll all 93 economists +25bp, Jan +25bp ~52% (Polymarket). CPI row:
+# Cleveland Fed nowcast core +0.21% m/m, headline YoY 3.7%, core YoY
+# 2.9%. Colossus 3 vote MOVED 12-09 -> 12-10 05:00 Beijing (hearing
+# 14:00 MST Dec 9 = 05:00 Beijing Dec 10; decision-maker is the
+# Planning & Zoning Commission, not the Board of Supervisors, which
+# only hears appeals; Board 12-01 voted 3-0 to reject the AG delay
+# request). DRAM answers due 12-07: still no public disclosure of
+# answer contents as of this round, next check 2027-01-12 case
+# management conference. US-Iran 12-09 update: UKMTO 7 incidents
+# Dec 4-7 incl. LNG carrier Glasgow struck NE of Khasab, crew safe;
+# IRGC claims 4 tankers hit mines (unverified); 6 tankers attacked
+# off UAE in 48h; OPEC+ quotas held into 2027 (Novak); Aramco cut
+# Jan Asia prices to multi-decade lows; China Nov crude imports
+# 12.24mb/d; Brent Dec 8 intraday ~$89.34 then ~$90.65 (London
+# midday). Ukraine 12-09 update: Kremlin blames NATO presence in
+# Eastern Europe; Budanov hopes for a new round this week (vs
+# Kremlin no-arrangements-before-year-end). All other directions
+# unchanged.
 EXPECTED_DIRECTIONS = [
-    ('23/5', [('美股', '中性'), ('ETF', '中性')]),
-    ('3 年期国债', [('美债', '利多'), ('美股', '利多')]),
-    ('10 年期国债', [('美债', '利多'), ('美股', '利多')]),
     ('FOMC', [('美股', '利空'), ('2Y', '利空')]),
     ('Broadcom', [('AVGO', '利多'), ('AI股', '利多')]),
     ('Adobe', [('ADBE', '利多'), ('软件股', '利多')]),
@@ -195,7 +187,6 @@ EXPECTED_DIRECTIONS = [
     ('PJM 2029/30', [('电力股', '利多'), ('数据中心', '利空')]),
     ('台积电', [('TSM', '利多'), ('AI股', '利多')]),
     ('ERCOT', [('电力股', '中性'), ('数据中心', '中性')]),
-    ('FERC', [('电力股', '利多'), ('数据中心', '利空')]),
     ('Colossus', [('电力股', '利多'), ('数据中心', '利多')]),
     ('Ciena', [('CIEN', '利多'), ('光通信股', '利多')]),
     ('Warren', [('NVDA', '中性'), ('AI股', '中性')]),
@@ -210,6 +201,8 @@ EXPECTED_DIRECTIONS = [
     ('美光', [('MU', '利多'), ('内存股', '利多')]),
     ('日本央行', [('日元', '利多'), ('美股', '利空')]),
     ('四巫日', [('美股', '中性')]),
+    ('Oracle', [('ORCL', '中性'), ('AI股', '中性')]),
+    ('密歇根', [('美股', '利多'), ('消费股', '利多')]),
     ('美-伊', [('油价', '利多'), ('黄金', '利多')]),
     ('美俄乌', [('油价', '利空'), ('黄金', '利空')]),
 ]
@@ -297,7 +290,7 @@ y = MARGIN
 d.rectangle([MARGIN, y, W - MARGIN, y + TITLE_H], fill=CARD, outline=BORDER, width=2)
 # 2026-11-07 用户要求：标题栏左侧蓝色竖线去掉（原 MARGIN+14 宽蓝条已删）
 d.text((MARGIN + 40, y + 26), '投研终端｜事件日历', font=f_title, fill=TEXT)
-d.text((MARGIN + 40, y + 102), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-05 07:46  ｜  窗口：2026-11-30 ~ 2026-12-11  ｜  日期与时间均为北京时间',
+d.text((MARGIN + 40, y + 102), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-09 07:46  ｜  窗口：2026-12-07 ~ 2026-12-18  ｜  日期与时间均为北京时间',
        font=f_sub, fill=MUTED)
 y += TITLE_H + 24
 # column header band: left edge MARGIN+18, right W-MARGIN-6

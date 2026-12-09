@@ -92,7 +92,6 @@ function CandleChart({
   live = false,
   headingPrefix,
   lines,
-  extreme = null,
   rangeExtra = [],
   ariaLabel,
   visibleCandles,
@@ -106,7 +105,6 @@ function CandleChart({
   live?: boolean;
   headingPrefix: string;
   lines: ChartLine[];
-  extreme?: { value: number; isLow: boolean } | null;
   rangeExtra?: (number | null)[];
   ariaLabel: string;
   /* 显示范围（最后 N 根 15 分钟 K 线，成交量柱同范围）：盯盘图
@@ -217,7 +215,6 @@ function CandleChart({
   const H = PH + GAP + VH;
   const marks = [
     ...lines.map((l) => l.value),
-    extreme?.value ?? null,
     ...rangeExtra,
   ].filter((v): v is number => v !== null && v > 0);
   let lo = Math.min(...candles.map((r) => r.l), ...marks);
@@ -232,18 +229,6 @@ function CandleChart({
   const maxV = Math.max(...candles.map((r) => r.v ?? 0), 0);
   const step = PLOT_W / candles.length;
   const bodyW = Math.max(1, step * 0.62);
-  // 极值出现在哪根 K 线上（isLow 取最低点那根，否则取最高点那根）
-  let extIdx = -1;
-  if (extreme) {
-    let best = Infinity;
-    candles.forEach((r, i) => {
-      const d = Math.abs((extreme.isLow ? r.l : r.h) - extreme.value);
-      if (d < best) {
-        best = d;
-        extIdx = i;
-      }
-    });
-  }
   /* 右侧价格标签的纵向避让（2026-12-04 晚用户定版）：挂单价、保本
      价、成交价这些线经常只差一点点，标签都按各自线高写必然叠字。
      先给每条标签算理想基线（线高 +4，夹在 [11, PH-2]），按理想
@@ -494,16 +479,6 @@ function CandleChart({
         {lines.map((l, idx) => line(l, idx))}
         {startMarker}
         {fillMarker}
-        {extIdx >= 0 && extreme && (
-          <circle
-            cx={extIdx * step + step / 2}
-            cy={y(extreme.value)}
-            r={4}
-            fill="none"
-            stroke="var(--accent)"
-            strokeWidth={1.6}
-          />
-        )}
       </svg>
       <p className="mt-1 text-xs text-[var(--dim)]">下方为成交量。</p>
     </div>
@@ -525,7 +500,8 @@ function CandleChart({
    watch 传入时（结论卡已移入正在盯盘）这张图就是盯盘卡的图：改用
    盯盘关键位置线（挂单价/止损价/保本价/支撑/阻力，已成交再加成交
    价），黄色的「触发价」线删掉（2026-12-04 用户定版：盯盘图上只留
-   盯盘关键位置的线）。 */
+   盯盘关键位置的线）。标极值的金色小圆圈也已去掉（2026-12-08 用户
+   定版：图上不再画极值点标记，极值价只参与纵轴范围计算）。 */
 export function KlineChart({
   c,
   live = false,
@@ -543,12 +519,7 @@ export function KlineChart({
         live={live}
         headingPrefix="触发前后 15 分钟 K 线"
         lines={watchLines(watch)}
-        extreme={
-          c.extreme !== null
-            ? { value: c.extreme, isLow: c.kind === "rebound" }
-            : null
-        }
-        rangeExtra={[c.swingFrom]}
+        rangeExtra={[c.swingFrom, c.extreme]}
         ariaLabel={`${c.symbol} 触发前后的 15 分钟 K 线图`}
         visibleCandles={24}
         glowLast

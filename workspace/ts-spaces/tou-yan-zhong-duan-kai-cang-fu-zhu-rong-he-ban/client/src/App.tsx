@@ -1759,6 +1759,7 @@ export function App() {
               onWatch={onWatchManual}
               watchPending={startWatchMutation.isPending}
               onClear={clearManualAnalysis}
+              onDirChange={(d) => setChoiceDir(d)}
             />
           )}
 

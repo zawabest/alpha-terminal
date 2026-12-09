@@ -40,6 +40,7 @@
   --dim: #6b7268;
   --border: #dcded4;
   --accent: #b97e10;
+  --on-accent: #171a16;
   /* iOS UISegmentedControl（浅色）：轨道用 systemFill 半透明灰，
      选中段是浮起的白胶囊。 */
   --seg-track: rgb(118 118 128 / 0.12);
@@ -63,6 +64,7 @@
     --dim: #9aa294;
     --border: #262a24;
     --accent: #f0b90b;
+    --on-accent: #171a16;
     /* iOS UISegmentedControl（深色）：轨道用 systemFill 半透明灰，
        选中段是浮起的中灰胶囊。 */
     --seg-track: rgb(118 118 128 / 0.24);

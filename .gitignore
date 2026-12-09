@@ -26,7 +26,8 @@
 /workspace/goals/goal/hidden_files/fusion-ronghe/*
 !/workspace/goals/goal/hidden_files/fusion-ronghe/backtest/
 /workspace/goals/goal/hidden_files/fusion-ronghe/backtest/*
-!/workspace/goals/goal/hidden_files/fusion-ronghe/backtest/*.py
+!/workspace/goals/goal/hidden_files/fusion-ronghe/backtest/weekly-backtest.py
+!/workspace/goals/goal/hidden_files/fusion-ronghe/backtest/trigger-grid.py
 
 /hooks/*
 !/hooks/scripts/
