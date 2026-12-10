@@ -76,6 +76,14 @@ const FACTOR_WEIGHTS_FILE = join(
 // false）；已把全部契约改成 Fusion 前缀唯一名（见文件头注释），注册
 // 与授权随发布一并刷新，本契约才真正读得到。
 // 只读，绝不写事件日历的任何文件。
+// 2026-12-10 三层问题确认：注册修好后生产里本契约仍长期返回 null——
+// 沙箱特权通道够不着 goals/goal/hidden_files/events 归档目录（盘上
+// events.md 与信息图都正常，只有这条通道读不到）。用户定版改法：控制
+// 台改去拿日历的后端文件——getState 先试本契约直读，为空时改用
+// refreshEventCalendar 派本空间自己的 agent 从同一份 events.md 读回、
+// saveEventCalendar 存进 app_state 的快照（agent 通道与每日事件日历
+// 任务同路、文件系统直达）。本契约保留作第一顺位直读：哪天通道恢复，
+// 页面自动回到实时直读，快照只作兜底、不覆盖直读结果。
 const EVENTS_DIR = join(
   homedir(),
   "workspace/goals/goal/hidden_files/events",

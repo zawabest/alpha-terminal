@@ -35,36 +35,78 @@ weekday is what the eye catches first.
 import re
 from collections import OrderedDict
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageChops
 
 BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-09')
 SRC = BASE / 'events.md'
 OUT_V = BASE / 'infographic_20261209_v2.png'
 OUT_C = BASE / 'infographic.png'
-FONT = '/home/hatch/.fonts/NotoSansSC.ttf'
+REG = '/home/hatch/.fonts/static/NotoSansSC-Regular.otf'
+BOLD = '/home/hatch/.fonts/static/NotoSansSC-Bold.otf'
 W = 2560
 MARGIN = 40
 CW = W - MARGIN * 2
 
 def font(size, bold=False):
-    f = ImageFont.truetype(FONT, size)
-    try:
-        f.set_variation_by_name('Bold' if bold else 'Medium')
-    except Exception:
-        pass
-    return f
+    return ImageFont.truetype(BOLD if bold else REG, size)
 
-BG = (9, 15, 27); CARD = (21, 33, 55); BORDER = (46, 68, 102)
+# v10 纯黑背景（2026-12-10 用户定版：用户不喜欢蓝底）：背景定为纯黑 #000000，
+# 不做渐变、不留任何蓝色 tint；左上冷蓝光晕已去掉，右下暖金光晕保留；
+# 色带用白色渐变罩 + 顶部内高光；语义色按 settled tokens。
+# PIL 注意：paste(…, mask) 会忽略图块自身的 alpha，玻璃罩必须用
+# putalpha + alpha_composite；半透明描边/高光须画在透明 overlay 层上再合成。
+BG_TOP = (0, 0, 0); BG_BOT = (0, 0, 0)  # v10 纯黑背景（用户不喜欢蓝底）
 TEXT = (235, 242, 251); MUTED = (165, 184, 209)
 RED = (248, 113, 113); YELLOW = (250, 204, 21)
 GREEN = (74, 222, 128)
-GREEN_BG = (18, 64, 42)
-GROUP_BG = (30, 48, 78)
+GREEN_TOP = (22, 90, 58); GREEN_BOT = (15, 58, 38)
+HDR_TOP = (29, 29, 29); HDR_BOT = (21, 21, 21)  # v10 中性灰（原值带蓝 tint，已去蓝；亮度不变）
+SEP = (51, 51, 51)            # 行分隔线（v10 中性灰去蓝；亮度不变）
+HDR_SEP = (63, 63, 63)        # 表头条底边（v10 中性灰去蓝；亮度不变）
 MOD = {'A': (76, 195, 255), 'B': (45, 212, 191), 'C': (167, 139, 250),
        'D': (245, 185, 66), 'E': (249, 115, 22), 'F': (248, 113, 113),
        'G': (74, 222, 128)}
 MOD_NAME = {'A': '央行', 'B': '宏观', 'C': '财报', 'D': '美债',
             'E': '加密', 'F': '地缘', 'G': '交易日历'}
+
+def _vgrad_l(w, h, top_a, bot_a):
+    g = Image.new("L", (1, h))
+    g.putdata([int(top_a + (bot_a - top_a) * y / max(h - 1, 1)) for y in range(h)])
+    return g.resize((w, h))
+
+def _glow(base, cx, cy, rw, rh, color, alpha):
+    layer = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    ImageDraw.Draw(layer).ellipse([cx - rw, cy - rh, cx + rw, cy + rh], fill=color + (alpha,))
+    base.alpha_composite(layer.filter(ImageFilter.GaussianBlur(160)))
+
+def _band(base, box, top_a=20, bot_a=8):
+    """全宽色带玻璃罩：白色纵向渐变（顶亮底暗），方角。"""
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    layer = Image.new("RGBA", (w, h), (255, 255, 255, 255))
+    layer.putalpha(_vgrad_l(w, h, top_a, bot_a))
+    base.alpha_composite(layer, (x0, y0))
+
+def _green_band(base, box):
+    """已公布行：绿色纵向渐变底 + 白色玻璃罩。"""
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    g = Image.new("RGBA", (1, h))
+    g.putdata([tuple(int(GREEN_TOP[i] + (GREEN_BOT[i] - GREEN_TOP[i]) * y / max(h - 1, 1))
+                     for i in range(3)) + (255,) for y in range(h)])
+    base.alpha_composite(g.resize((w, h)), (x0, y0))
+    _band(base, box, top_a=14, bot_a=4)
+
+def _glass_card(base, box, radius):
+    """圆角玻璃卡（标题栏）：白渐变罩，描边与高光由调用方在 overlay 上画。"""
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    mask = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, w - 1, h - 1], radius=radius, fill=255)
+    alpha = ImageChops.multiply(_vgrad_l(w, h, 22, 8), mask)
+    layer = Image.new("RGBA", (w, h), (255, 255, 255, 255))
+    layer.putalpha(alpha)
+    base.alpha_composite(layer, (x0, y0))
 
 TOKEN = re.compile(r'[A-Za-z0-9＄]+(?:[.,\-/%][A-Za-z0-9＄]+)*')
 
@@ -143,47 +185,45 @@ DIRECTIONS = [
     ('FERC', [('电力股', '利多'), ('数据中心', '利空')]),
     ('10 年期国债', [('美债', '利多'), ('美股', '利多')]),
     ('SpaceX', [('SPCX', '利多'), ('美股', '中性')]),
+    ('FOMC', [('美股', '利多'), ('2Y', '利空')]),
+    ('Broadcom', [('AVGO', '利多'), ('AI股', '利多')]),
+    ('Adobe', [('ADBE', '利空'), ('软件股', '利空')]),
+    ('DRAM', [('MU', '利多'), ('内存股', '利多')]),
 ]
 
 # Expected (not yet published) direction, one-to-one onto assets, based on
 # the consensus / current trajectory stated in the table (see docstring).
-# 2026-12-09 round (Wed, window unchanged 12-07 ~ 12-18): 2 rows newly
-# published (10Y auction, SpaceX lockup) -> moved/added to DIRECTIONS:
-# 10Y stopped through 0.9bp, b/c 2.64, indirects 73.4%, dealers only
-# 4.0% (2nd lowest on record) -> bonds/stocks bullish; SpaceX 180-day
-# lockup ended after US close 12-08, up to 797.6m shares (~$102bn,
-# ~5.9% of shares) tradeable from 12-09, Musk ~6.4bn locked to
-# 2027-06-12, Tesla-SpaceX merger talks ended 12-07, SPCX +~5% on
-# 12-08 -> SPCX bullish, US stocks neutral (new row, not in prior
-# rounds: prospectus-known date missed by earlier scans). FOMC row:
-# CME FedWatch Dec +25bp ~94.6% (12-08, Polymarket ~97.8%), Reuters
-# poll all 93 economists +25bp, Jan +25bp ~52% (Polymarket). CPI row:
-# Cleveland Fed nowcast core +0.21% m/m, headline YoY 3.7%, core YoY
-# 2.9%. Colossus 3 vote MOVED 12-09 -> 12-10 05:00 Beijing (hearing
-# 14:00 MST Dec 9 = 05:00 Beijing Dec 10; decision-maker is the
-# Planning & Zoning Commission, not the Board of Supervisors, which
-# only hears appeals; Board 12-01 voted 3-0 to reject the AG delay
-# request). DRAM answers due 12-07: still no public disclosure of
-# answer contents as of this round, next check 2027-01-12 case
-# management conference. US-Iran 12-09 update: UKMTO 7 incidents
-# Dec 4-7 incl. LNG carrier Glasgow struck NE of Khasab, crew safe;
-# IRGC claims 4 tankers hit mines (unverified); 6 tankers attacked
-# off UAE in 48h; OPEC+ quotas held into 2027 (Novak); Aramco cut
-# Jan Asia prices to multi-decade lows; China Nov crude imports
-# 12.24mb/d; Brent Dec 8 intraday ~$89.34 then ~$90.65 (London
-# midday). Ukraine 12-09 update: Kremlin blames NATO presence in
-# Eastern Europe; Budanov hopes for a new round this week (vs
-# Kremlin no-arrangements-before-year-end). All other directions
-# unchanged.
+# 2026-12-10 round (Thu, window unchanged 12-07 ~ 12-18): 4 rows newly
+# published (FOMC, Broadcom, Adobe, DRAM) -> moved to DIRECTIONS.
+# FOMC: +25bp to 4.00-4.25%, unanimous 12-0; 2027 median dot 4.6% (Sep
+# 4.1%), 9 see two more hikes / 8 see three / 1 sees two cuts; 2027 core
+# PCE 2.7% (Sep 2.5%), inflation back to target only in 2029; Jan hike
+# priced ~76%; S&P dipped ~1% then closed higher, dollar gave back gains
+# -> stocks bullish (actual close), 2Y bearish (hawkish front-end repricing).
+# Broadcom: Q4 rev $35.44bn (+97%, cons ~$34.89bn), adj EPS $3.91 (cons
+# ~$3.83); AI semi $22.3bn (+245%, above Sep guide $21.7bn); Q1 FY27 guide
+# ~$38.7bn (cons ~$36.98bn); dividend +11% to $0.72; AH +~4.3% -> bullish.
+# Adobe: Q4 rev $6.87bn (+11%, cons ~$6.83bn), adj EPS $6.38 (cons ~$6.33)
+# but FY27 guide $27.9-28.1bn vs cons ~$29.05bn; AH -~5.7% -> bearish.
+# DRAM: Samsung filed its answer on 12-07 (Doc 75), denying coordination,
+# calling the 2023 output cut an independent business decision; SK hynix
+# and Micron answers not yet publicly seen; case mgmt conf 2027-01-12.
+# Denial removes near-term admission risk -> MU/memory bullish.
+# Colossus 3 hearing began 05:00 Beijing as scheduled; outcome not yet
+# published as of this round -> stays expected, fill next round.
+# US-Iran 12-10 update: Brent settled 12-09 $89.70 (-1.05%, 2-wk+ low),
+# WTI $82.01; EIA crude +2.4mb to 424.6mb (exp +1.3mb); Nakilat confirmed
+# the 12-07 Hormuz LNG carrier as its Q-Max Umm Slal, Qatar MFA formally
+# blamed Iran 12-08; Houthis hit Riyadh Kingdom Tower (13 hurt) 12-09 and
+# Khamis Mushait gas facility 12-08; US Treasury sanctioned shadow fleet
+# 12-08; IRGC claims 3-4 more tankers hit mines (unverified); CENTCOM hit
+# Angola-flagged Fogas 12-07; Goldman: Nov Gulf exports 88% of 2025 avg.
+# All other directions unchanged.
 EXPECTED_DIRECTIONS = [
-    ('FOMC', [('美股', '利空'), ('2Y', '利空')]),
-    ('Broadcom', [('AVGO', '利多'), ('AI股', '利多')]),
-    ('Adobe', [('ADBE', '利多'), ('软件股', '利多')]),
     ('CPI', [('美股', '利空'), ('2Y', '利空')]),
     ('30 年期国债', [('美债', '利多'), ('美股', '利多')]),
     ('Costco', [('COST', '利多'), ('消费股', '利多')]),
     ('罗素', [('美股', '中性')]),
-    ('DRAM', [('MU', '利空'), ('内存股', '利空')]),
     ('PJM 2029/30', [('电力股', '利多'), ('数据中心', '利空')]),
     ('台积电', [('TSM', '利多'), ('AI股', '利多')]),
     ('ERCOT', [('电力股', '中性'), ('数据中心', '中性')]),
@@ -233,7 +273,7 @@ FS = 22; LH = 32
 HDR_FS = 23
 
 def wl(txt, px):
-    return wrap(txt, px / FS, FS)
+    return wrap(txt.replace('$', '＄'), px / FS, FS)
 
 UPDATE_MARK = re.compile(r'\d{2}-\d{2} 更新：')
 
@@ -276,25 +316,37 @@ HDR_H = 54
 GROUP_H = 58
 GROUP_GAP = 18
 FOOT_H = 80
-H = (MARGIN + TITLE_H + 24 + HDR_H
+img_h = (MARGIN + TITLE_H + 24 + HDR_H
      + sum(GROUP_H + sum(r[2] for r in gd['rows']) for gd in group_data)
      + GROUP_GAP * (len(group_data) - 1)
      + 40 + FOOT_H + MARGIN)
-img = Image.new('RGB', (W, H), BG)
-d = ImageDraw.Draw(img)
+H = img_h
+base = Image.new('RGBA', (W, H), (0, 0, 0, 255))
+_bg = Image.new('RGBA', (1, H))
+_bg.putdata([tuple(int(BG_TOP[i] + (BG_BOT[i] - BG_TOP[i]) * y / (H - 1)) for i in range(3)) + (255,)
+             for y in range(H)])
+base.alpha_composite(_bg.resize((W, H)))
+_glow(base, 2100, H - 200, 700, 420, (180, 130, 40), 10)  # 右下暖金光晕保留；顶部冷蓝光晕已去掉（v10 用户不喜欢蓝底）
+d = ImageDraw.Draw(base)
+hl_lines = []  # 顶部内高光线 (x0, y, x1)，循环后统一画在 overlay 上
 f_title = font(54, True); f_sub = font(26); f_hdr = font(HDR_FS, True)
 f_cell = font(FS); f_dir = font(FS, True); f_exp = font(FS, True); f_small = font(21); f_group = font(26, True)
 FONTS = {'cell': f_cell, 'dir': f_dir, 'exp': f_exp}
 
 y = MARGIN
-d.rectangle([MARGIN, y, W - MARGIN, y + TITLE_H], fill=CARD, outline=BORDER, width=2)
+_glass_card(base, (MARGIN, y, W - MARGIN, y + TITLE_H), 16)
+hl_lines.append((MARGIN + 16, y + 1, W - MARGIN - 16))
 # 2026-11-07 用户要求：标题栏左侧蓝色竖线去掉（原 MARGIN+14 宽蓝条已删）
 d.text((MARGIN + 40, y + 26), '投研终端｜事件日历', font=f_title, fill=TEXT)
 d.text((MARGIN + 40, y + 102), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-09 07:46  ｜  窗口：2026-12-07 ~ 2026-12-18  ｜  日期与时间均为北京时间',
        font=f_sub, fill=MUTED)
 y += TITLE_H + 24
 # column header band: left edge MARGIN+18, right W-MARGIN-6
-d.rectangle([MARGIN + 18, y, W - MARGIN - 6, y + HDR_H], fill=(30, 48, 78))
+_hdr = Image.new('RGBA', (1, HDR_H))
+_hdr.putdata([tuple(int(HDR_TOP[i] + (HDR_BOT[i] - HDR_TOP[i]) * yy / max(HDR_H - 1, 1))
+                    for i in range(3)) + (255,) for yy in range(HDR_H)])
+base.alpha_composite(_hdr.resize((W - MARGIN - 6 - (MARGIN + 18), HDR_H)), (MARGIN + 18, y))
+d.line([(MARGIN + 18, y + HDR_H - 1), (W - MARGIN - 6, y + HDR_H - 1)], fill=HDR_SEP, width=1)
 x = MARGIN + 18
 headers = ['北京时间', '模块', '事件', '涉及资产', '', '关注点 / 预期']
 for i, htxt in enumerate(headers):
@@ -307,28 +359,40 @@ for gi, gd in enumerate(group_data):
         y += GROUP_GAP
     n = len(gd['rows'])
     p = sum(1 for r in gd['rows'] if r[3])
-    label = f"{gd['date']} · {n} 项" + (f" · 已公布 {p} 项" if p else "")
-    d.rectangle([MARGIN + 18, y, W - MARGIN - 6, y + GROUP_H], fill=GROUP_BG)
+    _band(base, (MARGIN + 18, y, W - MARGIN - 6, y + GROUP_H), top_a=26, bot_a=12)
+    hl_lines.append((MARGIN + 18, y + 1, W - MARGIN - 6))
     # 2026-11-11 用户定版：组头先标周几（重点标出，大号加粗），再标日期；
-    # 无周几的组（如日期待定/持续）保持原样。
+    # 无周几的组（如日期待定/持续）保持原样。已公布项数用绿色标出。
     m_wd = re.search(r'（(周[一二三四五六日])）', gd['date'])
     if m_wd:
         wd = m_wd.group(1)
-        rest = f"{gd['date'][:m_wd.start()]} · {n} 项" + (f" · 已公布 {p} 项" if p else "")
+        rest = f"{gd['date'][:m_wd.start()]} · {n} 项"
         f_wd = font(34, True)
         x0 = MARGIN + 18 + 16
         d.text((x0, y + 7), wd, font=f_wd, fill=TEXT)
         x1 = x0 + d.textlength(wd, font=f_wd) + 16
         d.text((x1, y + 13), rest, font=f_group, fill=TEXT)
+        if p:
+            x2 = x1 + d.textlength(rest, font=f_group)
+            d.text((x2, y + 13), f" · 已公布 {p} 项", font=f_group, fill=GREEN)
     else:
-        d.text((MARGIN + 18 + 16, y + 13), label, font=f_group, fill=TEXT)
+        base_lbl = f"{gd['date']} · {n} 项"
+        d.text((MARGIN + 18 + 16, y + 13), base_lbl, font=f_group, fill=TEXT)
+        if p:
+            x2 = MARGIN + 18 + 16 + d.textlength(base_lbl, font=f_group)
+            d.text((x2, y + 13), f" · 已公布 {p} 项", font=f_group, fill=GREEN)
     y += GROUP_H
     for idx, (c, rl, rh, is_pub) in enumerate(gd['rows']):
         accent = RED if c[5] == '🔴' else YELLOW
-        # published rows: green background tint; others keep zebra.
+        # published rows: green glass tint; others keep zebra glass.
         # No per-row left accent bar (user: unnecessary; dot shows importance).
-        band = GREEN_BG if is_pub else ((26, 38, 62) if idx % 2 == 0 else CARD)
-        d.rectangle([MARGIN + 18, y, W - MARGIN - 6, y + rh], fill=band)
+        if is_pub:
+            _green_band(base, (MARGIN + 18, y, W - MARGIN - 6, y + rh))
+            hl_lines.append((MARGIN + 18, y + 1, W - MARGIN - 6))
+        elif idx % 2 == 0:
+            _band(base, (MARGIN + 18, y, W - MARGIN - 6, y + rh), top_a=16, bot_a=6)
+        else:
+            _band(base, (MARGIN + 18, y, W - MARGIN - 6, y + rh), top_a=8, bot_a=3)
         mod = c[2].split()[0]
         mc = MOD.get(mod, MUTED)
         x = MARGIN + 18
@@ -349,9 +413,19 @@ for gi, gd in enumerate(group_data):
                 for j, ln in enumerate(lines):
                     d.text((x + 8, y + 12 + j * LH), ln, font=fnt, fill=fill)
             x += wcol + 12
-        d.line([MARGIN + 18, y + rh, W - MARGIN - 6, y + rh], fill=BORDER, width=1)
+        d.line([MARGIN + 18, y + rh, W - MARGIN - 6, y + rh], fill=SEP, width=1)
         y += rh
 y += 24
+# overlay：标题卡描边 + 组头/已公布行的顶部内高光（半透明须经 overlay 合成）
+ov = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+od = ImageDraw.Draw(ov)
+od.rounded_rectangle([MARGIN, MARGIN, W - MARGIN, MARGIN + TITLE_H], radius=16,
+                     outline=(255, 255, 255, 38), width=1)
+for (hx0, hy, hx1) in hl_lines:
+    od.line([(hx0, hy), (hx1, hy)], fill=(255, 255, 255, 60), width=1)
+base.alpha_composite(ov)
+img = base.convert('RGB')
+d = ImageDraw.Draw(img)
 foot_txt = (f'绿色底纹 = 已公布（共 {len(published)} 项），组内已公布排前面；已公布行标实际结果方向，未公布行标预计方向（均按涉及资产一一对应）  ｜  表内只收红色高重要度事件'
             if published else
             '本轮无已公布项；未公布行标预计方向（均按涉及资产一一对应）  ｜  表内只收红色高重要度事件')

@@ -8,10 +8,14 @@ import { SignalIcon, TrendIcon, type SignalKind, type TrendKind } from "../icons
 import type { Watch } from "../types";
 
 /* 盯盘结束原因的展示名：核查员按触发名存（stop_hit / window_expired），
-   用户手动停止存「手动停止」；不认识的值原样显示。 */
+   用户手动停止存「手动停止」。展示一律中文（2026-12-10 用户令：盯盘
+   处的注释改中文）：认识的英文触发名逐个翻；不认识的若是纯英文代码，
+   不把英文原样摆给用户、只写「盯盘结束」；本来就是中文的原因原样显示。 */
 export function endReasonLabel(reason: string): string {
-  if (reason === "stop_hit") return "止损命中";
+  if (reason === "stop_hit" || reason === "hard_stop") return "止损命中";
   if (reason === "window_expired") return "观察窗到期";
+  if (reason === "manual_stop" || reason === "manual") return "手动停止";
+  if (/^[A-Za-z0-9_ -]+$/.test(reason)) return "盯盘结束";
   return reason;
 }
 
@@ -29,7 +33,7 @@ export function WatchRules({
   return (
     <div className="mt-2">
       <ul className="space-y-0.5 text-sm text-[var(--dim)]">
-        <li>挂单成交 → 提醒</li>
+        <li>挂单成交 → 提醒（价格按小数点后两位判定，两位相同就算成交）</li>
         <li>到达保本价 → 提醒</li>
         <li>提前止损：观察窗 {win} 根内趋势不对（K 线形态走坏、{direction === "long" ? "跌破支撑" : "涨破阻力"}），没到止损价也提醒</li>
         <li>盈利里程碑：保本后浮盈每 +10% 提醒一次</li>

@@ -331,9 +331,14 @@ function CandleChart({
     }
   } else if (fillPick) {
     const from = startIdx >= 0 ? startIdx : 0;
+    /* 两位小数口径（2026-12-10 用户定版）：挂单价与 K 线高低都先收敛
+       到小数点后两位再比，两位一样就算穿过——与盯盘判定同口径，不再
+       出现挂单价 139.3346、K 线最高 139.33、图上定位不到成交根。 */
+    const r2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
+    const entry2 = r2(fillPick.entry);
     for (let i = from; i < candles.length; i++) {
       const c = candles[i];
-      if (c && c.l <= fillPick.entry && fillPick.entry <= c.h) {
+      if (c && r2(c.l) <= entry2 && entry2 <= r2(c.h)) {
         fillIdx = i;
         break;
       }

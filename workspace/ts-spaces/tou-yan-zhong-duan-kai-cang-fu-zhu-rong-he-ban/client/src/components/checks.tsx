@@ -34,7 +34,7 @@ export const OUTCOME_META: Record<Check["outcome"], { label: string; cls: string
     cls: "bg-zinc-500/15 text-zinc-400 border-zinc-500/40",
   },
   filtered: {
-    label: "为达挂单价的移动 · 未通知",
+    label: "只是去成交上一单 · 未通知",
     cls: "bg-zinc-500/15 text-zinc-300 border-zinc-500/40",
   },
 };
@@ -43,8 +43,9 @@ export const OUTCOME_META: Record<Check["outcome"], { label: string; cls: string
    列触发后最终没发通知的记录，原因分开标注、不混写：matched = 方向
    一致但被阈值卡掉，mismatch = 方向不一致，tie = 两方向并列且被阈值
    卡掉，false_alarm = 复核误报（单独一类，不混进前两类），filtered =
-   为达上一单挂单价的移动、不算新方向（成交上冲过滤，2026-12-04 用户
-   定版）。failed 是分析没跑成、没有结论，同样只留档不通知，进这个
+   上一单还没成交、这一波只是价格走到上一单的挂单价去成交那一单、
+   不算新机会（成交上冲过滤，2026-12-04 用户定版；备注文案 2026-12-10
+   按用户要求改说人话）。failed 是分析没跑成、没有结论，同样只留档不通知，进这个
    列表、原因写「分析失败，未出结论」。是否通知过优先读记录里的
    notified；旧记录没存这一项时按当时的固定 21% 门槛反推（matched 看
    message 是否为空，mismatch 看 recPStop，tie 看 anaJson 两边 pStop
@@ -111,7 +112,8 @@ export function blockedReason(c: Check): string {
     return "方向不一致";
   }
   if (c.outcome === "false_alarm") return "复核未通过";
-  if (c.outcome === "filtered") return "为达上一单挂单价的移动，不算新方向";
+  if (c.outcome === "filtered")
+    return "上一单还没成交，这一波只是价格走到上一单的挂单价、去成交那一单，不算新机会";
   if (c.outcome === "tie") return "两方向基本并列，无推荐";
   if (c.outcome === "failed") return "分析失败，未出结论";
   const rr = rrBlockedReason(c);

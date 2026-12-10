@@ -123,10 +123,24 @@ export function MonitorItem({
           关闭
         </button>
       </div>
+      {/* 下一个窗口必须写清等的是啥：事件窗口带事件名与事件时刻
+          （如「CPI（事件前后1小时） · 事件 12-10 21:30 · 窗口
+          12-10 20:30–12-10 22:30」），不许再出现「美国数据公布」这类
+          对不上日历的笼统说法（2026-12-10 用户定版）。 */}
       {!inWindow && nextWindow !== null && (
         <p className="mt-2 text-sm text-[var(--dim)]">
-          下一个窗口：{nextWindow.label} · {fmtDayClockBJ(nextWindow.start)}–
-          {fmtDayClockBJ(nextWindow.end)}
+          {nextWindow.eventMs !== undefined ? (
+            <>
+              下一个窗口：{nextWindow.label} · 事件{" "}
+              {fmtDayClockBJ(nextWindow.eventMs)} · 窗口{" "}
+              {fmtDayClockBJ(nextWindow.start)}–{fmtDayClockBJ(nextWindow.end)}
+            </>
+          ) : (
+            <>
+              下一个窗口：{nextWindow.label} · {fmtDayClockBJ(nextWindow.start)}–
+              {fmtDayClockBJ(nextWindow.end)}
+            </>
+          )}
         </p>
       )}
       <button
@@ -271,7 +285,7 @@ export function MonitorItem({
                         <span className="text-sm font-medium">{w.label}</span>
                         <span className="text-xs text-[var(--dim)]">
                           {span
-                            ? `${w.id === "us_data" ? "CPI、非农等 · " : ""}${fmtDayClockBJ(span.start)}–${fmtDayClockBJ(span.end)}`
+                            ? `${fmtDayClockBJ(span.start)}–${fmtDayClockBJ(span.end)}`
                             : windowHint(w, new Date(nowMs))}
                         </span>
                       </div>

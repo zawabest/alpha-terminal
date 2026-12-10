@@ -129,6 +129,8 @@ export function App() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [snapshotLoading, setSnapshotLoading] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  /* 事件日历重读按钮的回执（点了「重新读取」之后显示在提示条里）。 */
+  const [calendarMsg, setCalendarMsg] = useState<string | null>(null);
   /* 布防预检正在现拉费率（表单费率留空时）：进行中只在按钮行下方出
      小提示，按钮文案不变、保持可点，防重复在 onStart 里按此状态拦。 */
   const [armChecking, setArmChecking] = useState(false);
@@ -354,6 +356,13 @@ export function App() {
      一直监控，与 hook 的硬门控判定一致；触发记录里存的 windowLabel 是
      触发那一刻的窗口，两者不是一回事、不互相覆盖。 */
   const eventsMarkdown = stateQuery.data?.eventsMarkdown ?? null;
+  /* 事件日历读不到（eventsMarkdown 为 null）：事件窗口一条都算不出
+     来，页面必须明说，不许静默降级成「只有固定窗口」——2026-12-10
+     就这么出的事：日历整天读不到，页面一声不吭，下一个窗口只剩写死
+     的固定时段，用户对着日历怎么看怎么对不上。提示只在状态已加载、
+     且确有监控卡片会受影响时出现。 */
+  const eventsUnreadable =
+    stateQuery.data !== undefined && eventsMarkdown === null;
   const eventWins = useMemo(
     () => activeEventWindows(eventsMarkdown, nowTick),
     [eventsMarkdown, nowTick],
@@ -781,6 +790,25 @@ export function App() {
       void queryClient.invalidateQueries({ queryKey: ["fusion-state"] });
     },
     onError: (e) => setFormError(e instanceof Error ? e.message : String(e)),
+  });
+
+  /* 重新读取事件日历：派后台 agent 去拿日历的后端文件（最新一期
+     events.md）存回本空间；读取是异步的，存回后状态刷新（30 秒轮询）
+     自动带上事件窗口、提示条随之消失。回执直接显示在提示条里。 */
+  const calendarRefreshMutation = useMutation({
+    mutationFn: async () => await api.refreshEventCalendar({}),
+    onSuccess: (res) => {
+      setCalendarMsg(
+        res.started
+          ? "已开始重新读取，读完存回后事件窗口会自动补上，稍等一会儿再看。"
+          : res.message,
+      );
+      void queryClient.invalidateQueries({ queryKey: ["fusion-state"] });
+    },
+    onError: (e) =>
+      setCalendarMsg(
+        `重新读取没启动起来：${e instanceof Error ? e.message : String(e)}`,
+      ),
   });
 
   const stopMutation = useMutation({
@@ -1353,6 +1381,32 @@ export function App() {
         </section>
         )}
 
+        {/* ===== 事件日历读不到的明确提示：事件窗口算不出来时明说，
+            不静默降级（2026-12-10 用户定版）。没有监控卡片时不显示，
+            免得空页面挂一条用不上的警告。 ===== */}
+        {eventsUnreadable &&
+          (inWindowMonitors.length > 0 || waitingMonitors.length > 0) && (
+            <div
+              role="alert"
+              className="mt-5 rounded-[var(--radius)] border border-[var(--bad)] px-3 py-2 text-sm text-[var(--bad)]"
+            >
+              <p>
+                事件日历暂时读不到：CPI、财报这类事件窗口现在算不出来，下面只按固定时段窗口算；日历恢复后事件窗口会自动补上。
+              </p>
+              <button
+                type="button"
+                className="mt-2 rounded-full border border-current px-3 py-1 text-sm font-medium"
+                disabled={calendarRefreshMutation.isPending}
+                onClick={() => calendarRefreshMutation.mutate()}
+              >
+                {calendarRefreshMutation.isPending
+                  ? "正在启动读取…"
+                  : "重新读取事件日历"}
+              </button>
+              {calendarMsg && <p className="mt-2">{calendarMsg}</p>}
+            </div>
+          )}
+
         {/* ===== 正在监控（此刻在窗口里；没内容时整个区连标题一起不显示） ===== */}
         {stateLoaded && inWindowMonitors.length > 0 && (
         <section aria-label="正在监控" className="pt-5">
@@ -1581,12 +1635,20 @@ export function App() {
             <div>
               <label className={labelCls} htmlFor="fr-holdc">
                 <span className={labelLineCls}>观察窗口（根 15 分钟 K 线）</span>
+                <span className={labelLineCls}>默认 3 根，盯盘按这个窗口算</span>
               </label>
               <input
                 id="fr-holdc"
                 {...FIELDS.startMonitor.holdC}
+                /* 字段名覆盖成中文：FIELDS 带的英文 name（holdC）会
+                   被页面文本抓取成「holdC = 3」这样的英文注释，用户
+                   看着是英文（2026-12-10 用户令：盯盘相关的注释改
+                   中文）。输入是受控组件、按状态取值，不靠 name 提交，
+                   改名不影响布防与盯盘建单。 */
+                name="观察窗口"
                 className={inputCls}
                 inputMode="numeric"
+                placeholder="默认 3 根"
                 value={form.holdC}
                 onChange={(e) => {
                   autoFormRef.current.holdC = null;

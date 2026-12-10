@@ -42,6 +42,14 @@
 //   space's own side chat 「投研终端｜开仓辅助融合版」 that matched-opportunity notifications are
 //   delivered to; if that chat is deleted, the delivering agent recreates
 //   it under the same name and stores the new id here.
+//   'events_calendar_lines' / 'events_calendar_meta' = the console's own
+//   snapshot of the event calendar's backend file (the latest
+//   hidden_files/events/<date>/events.md, filtered to the 🔴 table
+//   lines): refreshEventCalendar sends this space's own agent to read
+//   that file and saveEventCalendar stores it here, because the
+//   privileged direct-read channel cannot reach the archive directory
+//   in production (2026-12-10 user order: the console goes and gets the
+//   calendar's backend file itself, same source as the infographic).
 
 import { integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
@@ -115,9 +123,13 @@ export const fusionChecks = sqliteTable("fusion_checks", {
   // 版），0 = 只留档没发，null = 旧记录未存（按 outcome、message 与
   // 当时固定 21% 门槛反推）。未通知记录的原因只分三类：mismatch =
   // 方向不一致；matched / tie = 被阈值卡掉（pStop ≥ 当时阈值）；filtered
-  // = 为达上一单挂单价的移动、不算新方向（成交上冲过滤，2026-12-04
-  // 用户定版：上一单未成交时，新反方向结论的这一波穿过上一单挂单价
-  // 即只留档、不通知）。
+  // = 上一单还没成交，这一波只是价格走到上一单的挂单价、去成交那一
+  // 单，不算新机会（成交上冲过滤，2026-12-04 用户定版：上一单未成交
+  // 时，新反方向结论的这一波穿过上一单挂单价即只留档、不通知；
+  // 2026-12-10 用户追加：filtered 只在真有上一单时才成立——上一单 =
+  // 同一监控同一标的最新一条 matched 且 notified=1、未被清除、未被
+  // 移入盯盘的结论；没有这样的上一单时 recordFusionCheck 拒绝写入
+  // filtered、不留档，触发按正常信号重新判定）。
   notified: integer("notified"),
   // 盈亏比门（2026-12-04 用户定版，第二道通知门）算出的 RR 值与当时
   // 档位：rrValue = |目标位 − 挂单价| ÷ |挂单价 − 止损价|（推荐方向
@@ -154,7 +166,13 @@ export const appState = sqliteTable("app_state", {
 // 到保本 / 提前止损含五号与单根砸穿 / 盈利里程碑 / 观察窗到期 / 硬止损），
 // 提醒发融合版自己的旁聊。绝不写原空间的盯盘表与 active-trade.json。
 // analysis_json 存这笔的完整分析快照（AnaData 形状的 JSON），点选这笔
-// 时据此还原三部分分析视图。filled / filled_at 以库里这笔为准：核查员
+// 时据此还原三部分分析视图。价格两位小数口径（2026-12-10 用户定版）：
+// entry / stop / breakeven / support / resistance 在 startWatch 写入时
+// 一律四舍五入到小数点后两位——行情只有两位小数，挂单价存四位
+// （139.3346）时 K 线最高只能到 139.33、判定永远差 0.005，而通知写
+// 的是 139.33，用户按 139.33 实际成交、系统却判未成交；收敛后判定、
+// 通知、显示同口径，两位一样就算触及。只对新写入生效，历史行不回写。
+// filled / filled_at 以库里这笔为准：核查员
 // 复核成交后调 markWatchFilled 直写库；hook 回写文件、getState 合并
 // 回库只是兜底（空间在后台被挂起时轮询不跑、合并就不发生）。
 export const fusionWatches = sqliteTable("fusion_watches", {

@@ -56,10 +56,11 @@
 #                        ET 交易日因假期跳空 >=2 天」的收盘日
 #   post_holiday_morning 节后首个交易日早晨：北京 06:30–10:00 且当日为
 #                        节后第一个 ET 交易日
-#   us_data              美国重要数据公布：ET 交易日 08:00–10:00 ET
-#                        （CPI/非农等 8:30 公布前后；具体哪天有数据由
-#                        核查员对照事件日历归档复核，非数据日误触发的
-#                        形态提醒会在复核时说明窗口存疑）
+#   （已删）us_data       原「美国重要数据公布」固定时段（ET 交易日
+#                        08:00–10:00 ET）：2026-12-10 用户定版删除——
+#                        它不查日历、天天出现，与事件日历对不上；CPI、
+#                        非农等数据发布只走下面的事件日历窗口（具体
+#                        事件前后各 1 小时）。页面 windows.ts 同步删除。
 #   fomc                 美联储决议+鲍威尔发布会：FOMC 日 13:30–16:00 ET
 #   opex                 月度期权到期：每月第三个周五 09:30–16:30 ET
 #   sunday_futures       周日期货开盘跳空：北京周一 06:00–09:30
@@ -209,10 +210,6 @@ if [ "$BJ_MIN" -ge 390 ] && [ "$BJ_MIN" -lt 600 ] && is_trading_day "$ET_DATE"; 
   if [ "$(day_diff "$PRV" "$ET_DATE")" -ge 2 ] && gap_has_holiday "$PRV" "$ET_DATE"; then
     add_window post_holiday_morning "节后首个交易日早晨"
   fi
-fi
-
-if is_trading_day "$ET_DATE" && [ "$ET_MIN" -ge 480 ] && [ "$ET_MIN" -lt 600 ]; then
-  add_window us_data "美国数据公布"
 fi
 
 if is_fomc_day "$ET_DATE" && [ "$ET_MIN" -ge 810 ] && [ "$ET_MIN" -lt 960 ]; then

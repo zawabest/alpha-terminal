@@ -1,7 +1,12 @@
-/* 特殊时刻窗口（与 hook rebound-watch.sh 同一口径，改一处必须同步另一处）。
-   窗口只决定「是否在盯」：窗口外不监控、不提醒，哪怕出现反弹也不报；
-   通知只由价格形态触发，窗口本身从不产生通知。全部以北京时间展示，
-   美股相关窗口按 America/New_York 换算，自动跟随夏令时。 */
+/* 特殊时刻窗口（与 hook fusion-ronghe-watch.sh 同一口径，改一处必须
+   同步另一处）。窗口只决定「是否在盯」：窗口外不监控、不提醒，哪怕
+   出现反弹也不报；通知只由价格形态触发，窗口本身从不产生通知。全部
+   以北京时间展示，美股相关窗口按 America/New_York 换算，自动跟随
+   夏令时。
+   2026-12-10 用户定版：删掉写死的「美国数据公布」固定时段（原口径 =
+   美东交易日 08:00–10:00 ET，天天出现、不查日历）——CPI、非农等数据
+   发布只走事件日历窗口（具体事件前后各 1 小时、标签写事件真名），
+   没有数据发布的日子就不再凭空多出一个数据窗口。hook 同步删除。 */
 
 export interface WindowDef {
   id: string;
@@ -16,7 +21,6 @@ export const WINDOW_DEFS: WindowDef[] = [
   { id: "monday_open", label: "周一早晨", hint: "北京周一 00:00–09:30" },
   { id: "pre_holiday_close", label: "节前最后交易日收盘", hint: "北京 04:00–06:30" },
   { id: "post_holiday_morning", label: "节后首个交易日早晨", hint: "北京 06:30–10:00" },
-  { id: "us_data", label: "美国数据公布", hint: "CPI、非农等数据公布时段" },
   { id: "fomc", label: "美联储决议 / 鲍威尔发布会", hint: "议息日" },
   { id: "opex", label: "月度期权到期日", hint: "每月第三个周五" },
   { id: "sunday_futures", label: "周日期货开盘", hint: "北京周一 06:00–09:30" },
@@ -153,7 +157,6 @@ export function activeWindows(now: Date): string[] {
     if (gapDays >= 2 && gapHasHoliday(prev, et)) out.push("post_holiday_morning");
   }
 
-  if (isTradingDayET(et) && etMin >= 480 && etMin < 600) out.push("us_data");
   if (FOMC_DAYS.has(key(et)) && etMin >= 810 && etMin < 960) out.push("fomc");
   if (et.dow === 5 && et.d >= 15 && et.d <= 21 && etMin >= 570 && etMin < 990) out.push("opex");
   if (bj.dow === 1 && bjMin >= 360 && bjMin < 570) out.push("sunday_futures");
@@ -184,8 +187,6 @@ function bjClockForET(now: Date, h: number, mi: number): string {
 export function windowHint(w: WindowDef, now: Date): string {
   if (w.id === "us_preopen")
     return `北京 ${bjClockForET(now, 8, 30)}–${bjClockForET(now, 9, 30)}`;
-  if (w.id === "us_data")
-    return `CPI、非农等 · 北京 ${bjClockForET(now, 8, 0)}–${bjClockForET(now, 10, 0)}`;
   if (w.id === "fomc")
     return `北京 ${bjClockForET(now, 13, 30)}–${bjClockForET(now, 16, 0)}`;
   if (w.id === "opex")
@@ -234,7 +235,6 @@ export function activeWindowSpans(now: Date): Record<string, WindowSpan> {
   if (active.has("monday_open")) spans["monday_open"] = { start: bjMs(0, 0), end: bjMs(9, 30) };
   if (active.has("post_holiday_morning"))
     spans["post_holiday_morning"] = { start: bjMs(6, 30), end: bjMs(10, 0) };
-  if (active.has("us_data")) spans["us_data"] = { start: etMs(8, 0), end: etMs(10, 0) };
   if (active.has("fomc")) spans["fomc"] = { start: etMs(13, 30), end: etMs(16, 0) };
   if (active.has("opex")) spans["opex"] = { start: etMs(9, 30), end: etMs(16, 30) };
   if (active.has("sunday_futures")) spans["sunday_futures"] = { start: bjMs(6, 0), end: bjMs(9, 30) };
@@ -286,7 +286,9 @@ function eventShortName(raw: string): string {
    - 年份拼当年；拼出的日期比今天（北京时间）早超过 7 天则算下一年；
    - 窗口 = 事件时刻前后各 1 小时；
    - 同一时刻的多个事件合并成一个窗口，简称以「、」连接。
-   markdown 为 null（归档读不到）时返回空数组：没有事件窗口，不报错。 */
+   markdown 为 null（归档读不到）时返回空数组：这里只管算窗口；读不到
+   这件事本身由页面明说（监控区上方的事件日历读取提示，2026-12-10
+   用户定版：不许静默降级、装作没有事件窗口）。 */
 function parseEventWindows(markdown: string | null, now: Date): EventWindow[] {
   if (!markdown) return [];
   const bj = partsIn("Asia/Shanghai", now);
@@ -358,6 +360,11 @@ export interface NextWindow {
   label: string;
   start: number; // ms epoch
   end: number; // ms epoch
+  /* 事件窗口才有：事件本身的时刻（北京时间）。等待窗口的卡片据此把
+     「等的是哪个事件、几点」写清（2026-12-10 用户定版：不许只写笼统
+     的窗口名，简写可以，但必须说清是啥事件、几点）。固定窗口为
+     undefined。 */
+  eventMs?: number;
 }
 
 function dateParts(y: number, mo: number, d: number): Parts {
@@ -411,11 +418,11 @@ export function nextWindowAfter(
     consider("deribit_expiry", bjMsOn(d, 15, 0), bjMsOn(d, 17, 30));
     if (cands.some((c) => c.id === "deribit_expiry")) break;
   }
-  /* 美东锚定的每日窗口（验算里含交易日判定）。 */
+  /* 美东锚定的每日窗口（验算里含交易日判定）。数据发布不再有固定
+     时段候选：只走下面的事件窗口（2026-12-10 用户定版）。 */
   for (let i = 0; i < 4; i++) {
     const d = shiftETDate(et, i);
     consider("us_preopen", etMsOn(d, 8, 30), etMsOn(d, 9, 30));
-    consider("us_data", etMsOn(d, 8, 0), etMsOn(d, 10, 0));
   }
   /* 月度期权到期：往后逐个周五（ET）验算，命中第三个周五即停。 */
   for (let i = 0; i < 25; i++) {
@@ -444,10 +451,17 @@ export function nextWindowAfter(
     const morningBj = shiftETDate(next, 1);
     consider("post_holiday_morning", bjMsOn(morningBj, 6, 30), bjMsOn(morningBj, 10, 0));
   }
-  /* 事件窗口：解析出的窗口里开始时间在未来的最近一个。 */
+  /* 事件窗口：解析出的窗口里开始时间在未来的最近一个，带上事件时刻，
+     等待卡片据此写清等的是哪个事件、几点。 */
   for (const w of parseEventWindows(markdown, now)) {
     if (w.start > nowMs)
-      cands.push({ id: w.id, label: w.label, start: w.start, end: w.end });
+      cands.push({
+        id: w.id,
+        label: w.label,
+        start: w.start,
+        end: w.end,
+        eventMs: w.eventMs,
+      });
   }
 
   cands.sort((a, b) => a.start - b.start);

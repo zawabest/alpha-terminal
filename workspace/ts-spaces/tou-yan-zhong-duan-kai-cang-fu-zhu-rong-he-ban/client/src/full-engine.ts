@@ -1,8 +1,16 @@
-/* 【融合版复制说明】本文件逐字复制自原空间「投研终端｜开仓辅助」
-   (tou-yan-zhong-duan-chao-duan-xian-jiao-yi-fu-zhu) 的 client/src/engine.ts，
-   只读复用、与原文件互不影响：融合版的手动「分析」与信号触发的自动分析
-   (fusion-ronghe-analyze.ts 引的也是原文件) 因此永远同一口径。下方原
-   注释保留原样。 */
+/* 【融合版复制说明】本文件最初逐字复制自原空间「投研终端｜开仓辅助」
+   (tou-yan-zhong-duan-chao-duan-xian-jiao-yi-fu-zhu) 的 client/src/engine.ts。
+   2026-12-10 用户令改防插针口径后，本文件与原文件自此分叉：挂单价与
+   止损的推导（关键位针尖挂单、止损放关键位外侧、最终止损取资金止损与
+   图表止损更远者）以本文件为准；手动「分析」走本文件。信号触发的自动
+   分析若仍引原空间文件，须由维护侧同步同一口径，否则两边结论会不一致。
+   亏损硬上限（2026-12-10 13:42 用户定版）：最多亏绝不超过，只能调价格
+   ——仓位数量与保证金按投入全额开满、不缩量，只调挂单价和止损价两个
+   价；图表止损比资金止损更远时，先把止损向挂单价方向收到资金止损位
+   （不越关键位外侧 0.6 倍波幅的针尖区外沿），挂单价钉在针尖位不动、
+   能接针；仍不够时止损停在外沿、再把挂单价在针尖区内向止损方向移，
+   使止损金额（含双边手续费）正好等于最多亏。
+   下方原注释保留原样。 */
 
 // 开单分析引擎：从静态版 v29（chao-duan-xian-jiao-yi-fu-zhu/index.html）逐行移植，
 // 计算口径、常数、文案一字不改；只有两处入参方式变化：
@@ -835,6 +843,9 @@ export interface CandEval {
   chartStop: number;
   chartStopDist: number;
   chartStopNote: string;
+  origEntry: number; // 硬上限调整前的原始候选价（未调整时与最终挂单价相同）
+  entryAdjusted: boolean; // 挂单价是否因最多亏硬上限向止损方向移过（只在针尖区内移、仍能接针）
+  stopPulledIn: boolean; // 止损是否因最多亏硬上限从图表止损向挂单价方向收过（不越针尖区外沿）
   pStop: number;
   expLoss: number;
   silent: number;
@@ -889,6 +900,18 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
   const margin = inp.margin;
   const maxLoss = inp.maxLoss;
   const lev = inp.lev;
+  /* 投入 / 最多亏 / 杠杆只认调用方传入的用户实际填写值（手动分析＝
+     分析那一刻表单里的值、自动分析＝布防时存下的表单快照），全引擎
+     的数量、保证金、止损金额都由这三个数推导：缺失或非法时直接
+     报错，绝不拿示例数、默认值或任何固定数顶替计算（2026-12-10
+     用户定版：「最多亏五百」只是举例，逻辑必须按每次实际填的最多
+     亏算，保证金同理）。 */
+  if (!(margin > 0) || !(maxLoss > 0) || !(lev >= 1)) {
+    return {
+      error:
+        "投入金额、最多亏或杠杆没有有效值：这三个数只按你实际填的算、没有默认值可顶替，请填好再分析。",
+    };
+  }
   let sup = inp.sup;
   let res = inp.res;
   const atrPct = inp.atrPct;
@@ -1274,12 +1297,17 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
     return c;
   }
   const curCand = addCand(cur, "现价") as Candidate;
-  if (dir === "long" && sup && sup < cur) addCand(sup + 0.08 * atrAbs, "贴支撑 " + fmtP(sup) + " 上方" + (supFromNote ? "（" + noteSrc + "）" : ""));
-  if (dir === "short" && res && res > cur) addCand(res - 0.08 * atrAbs, "贴阻力 " + fmtP(res) + " 下方" + (resFromNote ? "（" + noteSrc + "）" : ""));
+  /* 防插针挂单（2026-12-10 用户定版）：本方向关键位一带的挂单价不再贴在
+     关键位内侧（旧口径支撑上方/阻力下方 0.08 倍波幅），改放到关键位外侧
+     0.35 倍平均波幅的针尖位置——做多挂在支撑下方、做空挂在阻力上方，
+     插针尖端扫到才成交；代价是更难成交，用户已确认接受。对侧关键位
+     （做多时的阻力、做空时的支撑）不是本方向的针尖位，维持原贴内侧口径。 */
+  if (dir === "long" && sup && sup < cur) addCand(sup - 0.35 * atrAbs, "针尖挂单（支撑 " + fmtP(sup) + " 下方 0.35 倍波幅，插针尖端成交）" + (supFromNote ? "（" + noteSrc + "）" : ""), maxDistStruct);
+  if (dir === "short" && res && res > cur) addCand(res + 0.35 * atrAbs, "针尖挂单（阻力 " + fmtP(res) + " 上方 0.35 倍波幅，插针尖端成交）" + (resFromNote ? "（" + noteSrc + "）" : ""), maxDistStruct);
   if (dir === "short" && sup && sup < cur) addCand(sup + 0.08 * atrAbs, "贴支撑 " + fmtP(sup) + " 上方" + (supFromNote ? "（" + noteSrc + "）" : ""));
   if (dir === "long" && res && res > cur) addCand(res - 0.08 * atrAbs, "贴阻力 " + fmtP(res) + " 下方" + (resFromNote ? "（" + noteSrc + "）" : ""));
-  if (dir === "long" && derivedSup && derivedSup < cur) addCand(derivedSup + 0.08 * atrAbs, "自动推导支撑（近期低点 " + fmtP(derivedSup) + "）上方", maxDistStruct);
-  if (dir === "short" && derivedRes && derivedRes > cur) addCand(derivedRes - 0.08 * atrAbs, "自动推导阻力（近期高点 " + fmtP(derivedRes) + "）下方", maxDistStruct);
+  if (dir === "long" && derivedSup && derivedSup < cur) addCand(derivedSup - 0.35 * atrAbs, "针尖挂单（自动推导支撑/近期低点 " + fmtP(derivedSup) + " 下方 0.35 倍波幅）", maxDistStruct);
+  if (dir === "short" && derivedRes && derivedRes > cur) addCand(derivedRes + 0.35 * atrAbs, "针尖挂单（自动推导阻力/近期高点 " + fmtP(derivedRes) + " 上方 0.35 倍波幅）", maxDistStruct);
   /* 斐波那契回撤 */
   (function () {
     const ratios = [0.236, 0.382, 0.5, 0.618, 0.786];
@@ -1319,62 +1347,196 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
   /* 图形位 */
   if (dir === "long") {
     pivHis.forEach((p) => {
-      if (p.v < cur) addCand(p.v + 0.05 * atrAbs, "前波段高点回踩（前高 " + fmtP(p.v) + " 转支撑）", maxDistStruct);
+      if (p.v < cur) addCand(p.v - 0.35 * atrAbs, "针尖挂单（前高 " + fmtP(p.v) + " 转支撑、下方 0.35 倍波幅）", maxDistStruct);
     });
     pivLos.forEach((p) => {
-      if (p.v < cur) addCand(p.v + 0.05 * atrAbs, "波段低点支撑 " + fmtP(p.v), maxDistStruct);
+      if (p.v < cur) addCand(p.v - 0.35 * atrAbs, "针尖挂单（波段低点 " + fmtP(p.v) + " 下方 0.35 倍波幅）", maxDistStruct);
     });
-    if (boxLo && boxLo < cur) addCand(boxLo + 0.05 * atrAbs, "箱体下沿 " + fmtP(boxLo), maxDistStruct);
+    if (boxLo && boxLo < cur) addCand(boxLo - 0.35 * atrAbs, "针尖挂单（箱体下沿 " + fmtP(boxLo) + " 下方 0.35 倍波幅）", maxDistStruct);
     if (boxMid && boxMid < cur) addCand(boxMid, "箱体中轨 " + fmtP(boxMid), maxDistStruct);
   } else {
     pivLos.forEach((p) => {
-      if (p.v > cur) addCand(p.v - 0.05 * atrAbs, "前波段低点反弹（前低 " + fmtP(p.v) + " 转阻力）", maxDistStruct);
+      if (p.v > cur) addCand(p.v + 0.35 * atrAbs, "针尖挂单（前低 " + fmtP(p.v) + " 转阻力、上方 0.35 倍波幅）", maxDistStruct);
     });
     pivHis.forEach((p) => {
-      if (p.v > cur) addCand(p.v - 0.05 * atrAbs, "波段高点阻力 " + fmtP(p.v), maxDistStruct);
+      if (p.v > cur) addCand(p.v + 0.35 * atrAbs, "针尖挂单（波段高点 " + fmtP(p.v) + " 上方 0.35 倍波幅）", maxDistStruct);
     });
-    if (boxHi && boxHi > cur) addCand(boxHi - 0.05 * atrAbs, "箱体上沿 " + fmtP(boxHi), maxDistStruct);
+    if (boxHi && boxHi > cur) addCand(boxHi + 0.35 * atrAbs, "针尖挂单（箱体上沿 " + fmtP(boxHi) + " 上方 0.35 倍波幅）", maxDistStruct);
     if (boxMid && boxMid > cur) addCand(boxMid, "箱体中轨 " + fmtP(boxMid), maxDistStruct);
   }
   if (ma10) addCand(ma10, "均线位（10 根收盘均价 " + fmtP(ma10) + "）", maxDistStruct);
   if (ma20) addCand(ma20, "均线位（20 根收盘均价 " + fmtP(ma20) + "）", maxDistStruct);
   if (typAvg) addCand(typAvg, "平均成本位（近 20 根典型价均值 " + fmtP(typAvg) + "）", maxDistStruct);
-  [0.3, 0.5, 0.8, 1.2].forEach((k) => {
+  /* 波幅档同步放远（2026-12-10 防插针口径）：去掉最近的 0.3 档、补上
+     1.8 / 2.5 两档远档，让针尖一带的价在比选里有档可选。 */
+  [0.5, 0.8, 1.2, 1.8, 2.5].forEach((k) => {
     addCand(cur - s * k * atrAbs, k + " 倍平均波幅" + (dir === "long" ? "回踩" : "反弹") + "档");
   });
 
-  function evalCand(cand: Candidate): CandEval {
-    const entry = cand.entry;
+  function evalCand(cand: Candidate, allowEntryAdjust = true): CandEval {
+    let entry = cand.entry;
+    const origEntry = cand.entry;
+    /* 防插针止损（2026-12-10 用户定版，取代旧口径）：图表止损取「开单价
+       −1.1 倍平均波幅」与「关键位外侧 0.6 倍平均波幅」两者中更远的一个
+       （旧口径外侧只留 0.22 倍波幅，且远出 0.3 倍波幅以上就以「太远、不算
+       失效位」否决——止损贴在关键位内侧一带正是被插针打掉的原因）；
+       资金止损比图表止损更远时仍取更远的资金止损，这条不变。
+       亏损硬上限（2026-12-10 13:42 用户定版，取代 13:17 的只移挂单价版、
+       13:12 的缩量版与 13:11「仓位不变、接受超亏」的说法）：最多亏绝
+       不能超过，只能调价格——仓位数量与保证金按投入全额开满、不缩量
+       （缩量是错版，已废），只调挂单价和止损价两个价。图表止损比资金
+       止损更远时，先移止损：止损向挂单价方向收、收到资金止损位为止，
+       但不许越过针尖区外沿（有关键位时是关键位外侧 0.6 倍平均波幅那
+       条线、无关键位时是挂单价外侧 0.6 倍平均波幅）——挂单价一动不动、
+       还钉在针尖位上，插针照样接得住。止损收到外沿仍不够时，才移挂
+       单价：止损停在外沿，挂单价向止损方向移、缩短入场到止损的距离，
+       使全额仓位的止损金额（价格亏损＋双边手续费）正好等于最多亏：
+       名义仓位 N＝投入×杠杆、双边费率 f，做多挂单价＝外沿止损
+       ÷(1＋f－最多亏÷N)，做空镜像＝外沿止损÷(1－f＋最多亏÷N)；挂单价
+       再移也只在针尖区（关键位外侧 0.6 倍平均波幅以内）里动，不出区、
+       仍能接针。手动挂单价是用户自己定的价、系统不移动
+       （allowEntryAdjust=false）：只移止损，止损收到针尖区外沿仍超
+       最多亏时，这一档不可交易、回退推荐价，绝不靠缩量硬凑。 */
     const atrStop = entry - s * 1.1 * atrAbs;
-    let stop = atrStop;
-    let stopNote = "1.1 倍平均波幅（15 分钟）";
+    let chartStop = atrStop;
+    let chartStopNote = "1.1 倍平均波幅（15 分钟）";
     const sideLv = (dir === "long" ? supLevels : resLevels).filter((L) => (dir === "long" ? L < entry : L > entry));
     const stopLv = sideLv.length ? (dir === "long" ? Math.max.apply(null, sideLv) : Math.min.apply(null, sideLv)) : null;
     if (stopLv !== null) {
-      const lvStop = stopLv - s * 0.22 * atrAbs;
+      const lvStop = stopLv - s * 0.6 * atrAbs;
       if (dir === "long" ? lvStop < atrStop : lvStop > atrStop) {
-        if (Math.abs(lvStop - atrStop) <= 0.3 * atrAbs) {
-          stop = lvStop;
-          stopNote = "关键位 " + fmtP(stopLv) + " 外侧 0.22 倍平均波幅（比这个价自己的 1.1 倍平均波幅止损更远，取更远的）";
-        } else {
-          stopNote = "1.1 倍平均波幅（关键位 " + fmtP(stopLv) + " 外侧的止损比波幅止损远出 0.3 倍平均波幅以上，太远、不算这个价的失效位，取波幅止损）";
-        }
+        chartStop = lvStop;
+        chartStopNote = "关键位 " + fmtP(stopLv) + " 外侧 0.6 倍平均波幅（防插针：止损放在关键位外侧、针尖之外，比这个价自己的 1.1 倍平均波幅止损更远，取更远的）";
       } else {
-        stopNote = "1.1 倍平均波幅（已比关键位 " + fmtP(stopLv) + " 外侧的止损更远，取更远的这个）";
+        chartStopNote = "1.1 倍平均波幅（已比关键位 " + fmtP(stopLv) + " 外侧 0.6 倍平均波幅的止损更远，取更远的这个）";
       }
     }
-    const chartStop = stop,
-      chartStopNote = stopNote;
     const chartStopDist = Math.abs(entry - chartStop);
-    // 仓位按投入金额定：数量 = 投入金额 × 杠杆 ÷ 开单价（全额开满）；止损由最多亏倒逼
-    const qty = (margin * lev) / entry;
-    const feePerUnit = (entry * feeTotalPct) / 100;
-    const stopDistRaw = maxLoss / qty - feePerUnit;
-    const valid = stopDistRaw > 0;
-    let stopDist = stopDistRaw;
+    // 仓位按投入全额开满、不缩量：数量 = 投入金额 × 杠杆 ÷ 挂单价；资金止损由最多亏按全额数量倒逼，只作下限参与比远
+    const feeRate = feeTotalPct / 100;
+    let fullQty = (margin * lev) / entry;
+    let feePerUnit = entry * feeRate;
+    const stopDistRaw = maxLoss / fullQty - feePerUnit;
+    let valid = stopDistRaw > 0;
+    let stop = chartStop;
+    let stopDist = chartStopDist;
+    let stopNote = chartStopNote;
+    let qty = fullQty;
+    let entryAdjusted = false;
+    let stopPulledIn = false;
     if (valid) {
-      stop = entry - s * stopDist;
-      stopNote = "按投入金额全额开满、最多亏倒逼";
+      const moneyStop = entry - s * stopDistRaw;
+      if (dir === "long" ? moneyStop < chartStop : moneyStop > chartStop) {
+        stop = moneyStop;
+        stopDist = stopDistRaw;
+        stopNote = "按投入金额全额开满、最多亏倒逼（比图表止损更远，取更远的）";
+      } else if (chartStopDist > stopDistRaw) {
+        /* 图表止损更远、硬上限顶住：只调挂单价和止损价两个价，仓位不
+           缩量。先移止损——向挂单价方向收到资金止损位，但不越针尖区
+           外沿，挂单价钉在针尖位不动、能接针；止损收到外沿仍不够，
+           才移挂单价（止损停在外沿、挂单价只在针尖区内向止损移）。
+           （2026-12-10 13:42 用户定版） */
+        /* 针尖区外沿：止损这一侧的关键位里、位于图表止损之外的最近一
+           个，它外侧 0.6 倍波幅就是插针尖端能扫到的边界——针尖挂单的
+           支撑在挂单价上方（挂单正挂在它下方）时同样是它，不只看挂单
+           价下方的位。没有这种关键位时按挂单价外侧 0.6 倍波幅。外沿
+           必须落在图表止损与挂单价之间才起约束作用，否则止损不许动、
+           只移挂单价（与旧口径一致）。 */
+        const zoneLevels = (dir === "long" ? supLevels : resLevels).filter((L) =>
+          dir === "long" ? L > chartStop : L < chartStop,
+        );
+        const zoneLv = zoneLevels.length
+          ? dir === "long"
+            ? Math.min.apply(null, zoneLevels)
+            : Math.max.apply(null, zoneLevels)
+          : null;
+        const floorRaw =
+          zoneLv !== null ? zoneLv - s * 0.6 * atrAbs : origEntry - s * 0.6 * atrAbs;
+        const floorInRange =
+          dir === "long"
+            ? floorRaw > chartStop && floorRaw < entry
+            : floorRaw < chartStop && floorRaw > entry;
+        const floorStop = floorInRange ? floorRaw : chartStop;
+        const floorNote = !floorInRange
+          ? "图表止损位（已在针尖区外沿之外）"
+          : zoneLv !== null
+            ? "关键位 " + fmtP(zoneLv) + " 外侧 0.6 倍平均波幅（针尖区外沿）"
+            : "挂单价外侧 0.6 倍平均波幅（针尖区外沿）";
+        const moneyStopOutsideZone =
+          dir === "long" ? moneyStop <= floorStop : moneyStop >= floorStop;
+        if (moneyStopOutsideZone) {
+          /* 止损收到资金止损位仍在针尖区之外：只移止损，挂单价不动。 */
+          stop = moneyStop;
+          stopDist = stopDistRaw;
+          stopPulledIn = true;
+          stopNote =
+            chartStopNote +
+            "；图表止损比最多亏倒逼的资金止损更远，按最多亏硬上限只移止损：止损从 " +
+            fmtP(chartStop) +
+            " 向挂单价方向收到资金止损 " +
+            fmtP(stop) +
+            "，仍在" +
+            floorNote +
+            "之外、没进针尖区；挂单价 " +
+            fmtP(entry) +
+            " 一动不动、仍钉在针尖位上能接针，仓位数量与保证金仍按投入全额开满，止损金额正好等于最多亏、绝不超过";
+        } else if (allowEntryAdjust) {
+          /* 止损收到针尖区外沿仍不够：止损停在外沿，再移挂单价。 */
+          const notionalFull = margin * lev;
+          const adjEntry =
+            dir === "long"
+              ? floorStop / (1 + feeRate - maxLoss / notionalFull)
+              : floorStop / (1 - feeRate + maxLoss / notionalFull);
+          const adjOk =
+            adjEntry > 0 &&
+            (dir === "long"
+              ? adjEntry > floorStop && adjEntry < entry
+              : adjEntry < floorStop && adjEntry > entry);
+          if (adjOk) {
+            entry = adjEntry;
+            cand.entry = adjEntry;
+            entryAdjusted = true;
+            stopPulledIn = floorStop !== chartStop;
+            stop = floorStop;
+            stopDist = Math.abs(entry - floorStop);
+            fullQty = (margin * lev) / entry;
+            feePerUnit = entry * feeRate;
+            qty = fullQty;
+            stopNote =
+              chartStopNote +
+              "；图表止损比最多亏倒逼的资金止损更远，按最多亏硬上限" +
+              (stopPulledIn
+                ? "先移止损、再移挂单价：止损从 " +
+                  fmtP(chartStop) +
+                  " 向挂单价方向收到" +
+                  floorNote +
+                  " " +
+                  fmtP(stop) +
+                  " 就停住（再收就进针尖区、插针能扫到），还不够的部分移挂单价：从 "
+                : "只移挂单价：止损就放在图表止损 " +
+                  fmtP(stop) +
+                  " 不动（已在针尖区外沿之外），挂单价从 ") +
+              fmtP(origEntry) +
+              " 向止损方向移到 " +
+              fmtP(entry) +
+              "、缩短入场到止损的距离，移完仍在针尖区内、插针尖端照样接得住；仓位数量与保证金仍按投入全额开满，止损金额正好等于最多亏、绝不超过";
+          } else {
+            valid = false;
+            stopNote =
+              chartStopNote +
+              "；按全额仓位算止损金额会超过最多亏：止损已收到" +
+              floorNote +
+              "、挂单价向止损方向也移不出可交易价，这一档不可交易";
+          }
+        } else {
+          valid = false;
+          stopNote =
+            chartStopNote +
+            "；手动挂单价按全额仓位算止损金额会超过最多亏：止损最多只能收到" +
+            floorNote +
+            "，再收就进针尖区、插针能扫到；手动价由你定版系统不移动，这一档不可交易、回退推荐价";
+        }
+      }
     } else {
       stop = entry;
       stopDist = 0;
@@ -1383,7 +1545,7 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
     const stopDistPct = (stopDist / entry) * 100;
     const feeAmt = qty * feePerUnit;
     const stopAmount = valid ? qty * stopDist + feeAmt : maxLoss;
-    const needMargin = margin;
+    const needMargin = (qty * entry) / lev;
     // 被止损概率：带漂移的首达模型
     let proxLv: number | null = null,
       proxD = 1e18;
@@ -1428,9 +1590,22 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
             : gapAtr <= 1
               ? "还算贴近，关键位一侧的" + (dir === "long" ? "承接" : "压制") + "漂移中等"
               : "离得较远，关键位漂移已经很弱");
+      } else if (gapAtr >= -0.6) {
+        /* 针尖区（2026-12-10 用户定版）：挂单价在关键位外侧 0.6 倍波幅
+           以内是防插针的针尖挂单——针尖成交不等于关键位被有效跌破/升破，
+           漂移按贴关键位的同口径算（距离取绝对值），不按「已破」反向上调。 */
+        kDrift = 0.3 * Math.exp(-Math.abs(gapAtr) / 0.8);
+        factorNote =
+          "开单价在关键位 " +
+          fmtP(proxLv) +
+          " 外侧针尖区（外侧 " +
+          Math.abs(gapAtr).toFixed(2) +
+          " 倍平均波幅，在 0.6 倍以内），按针尖成交口径：关键位一侧的" +
+          (dir === "long" ? "承接" : "压制") +
+          "漂移仍在，被扫概率按贴关键位算";
       } else {
-        kDrift = Math.max(-0.35, -0.2 + gapAtr * 0.06);
-        factorNote = "开单价已穿过关键位 " + fmtP(proxLv) + "（" + (dir === "long" ? "支撑被跌破" : "阻力被升破") + "），漂移反向，被扫概率上调";
+        kDrift = Math.max(-0.35, -0.2 + (gapAtr + 0.6) * 0.06);
+        factorNote = "开单价已深入穿过关键位 " + fmtP(proxLv) + "（外侧 " + Math.abs(gapAtr).toFixed(2) + " 倍平均波幅、超出针尖区，" + (dir === "long" ? "支撑被跌破" : "阻力被升破") + "），漂移反向，被扫概率上调";
       }
     }
     let pBase: number;
@@ -1465,6 +1640,9 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
       chartStop,
       chartStopDist,
       chartStopNote,
+      origEntry,
+      entryAdjusted,
+      stopPulledIn,
       pStop: 0,
       expLoss: 0,
       silent: 1,
@@ -1663,7 +1841,7 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
         "。净信号＝反方向概率 − 本方向概率＝" +
         (tpNet >= 0 ? "+" : "") +
         tpNet.toFixed(2) +
-        "，倍数＝1＋净信号×0.12，封顶 [0.90, 1.10]（权重与 Polymarket、言论层相当，不主导结果）" +
+        "，倍数＝1＋净信号×0.12，封顶 [0.90, 1.10]（权重与预测市场、言论层相当，不主导结果）" +
         (tpFav.triggered ? "；本方向已满足信号监控的全部形态触发条件（段幅度 ≥0.8 倍波幅、极值后 ≥2 根企稳、确认成立、量能过线）" : "")
       : "";
   /* ----- 盘口流动性（分析那一刻现拉的 Hyperliquid 订单簿 l2Book）-----
@@ -1830,7 +2008,7 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
         value: polyCounted ? fmtMult(polyCal) : "无数据",
         note:
           (polyCounted
-            ? "分析时现拉 Gamma 相关市场 " +
+            ? "分析时现拉预测市场相关市场 " +
               String(inp.polyUsed ?? 0) +
               " 个，合成信号 " +
               ((inp.polySignal ?? 0) >= 0 ? "+" : "") +
@@ -1846,7 +2024,7 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
           ? fmtMult(liq.mult) + "（段内" + (dir === "long" ? "买盘" : "卖盘") + "占同侧总量 " + (liq.share * 100).toFixed(1) + "%）"
           : "无数据",
         note: (liq.counted
-          ? "分析时现拉 Hyperliquid 订单簿（l2Book，不画图、只进概率计算）：" +
+          ? "分析时现拉 Hyperliquid 订单簿（不画图、只进概率计算）：" +
             (dir === "long" ? "做多看买盘" : "做空看卖盘") +
             "——挂单价 " +
             fmtP(c.entry) +
@@ -1910,7 +2088,7 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
     manualCand = candList.find((c) => Math.abs(c.entry - mEntry) < 1e-9) ?? null;
     if (!manualCand) {
       const mc = { entry: mEntry, label: "手动挂单价（你自己定的价）" } as Candidate;
-      mc.r = evalCand(mc);
+      mc.r = evalCand(mc, false);
       mc.r.factors = buildFactors(mc);
       if (!mc.r.valid) {
         mc.r.pStop = 1;
@@ -1991,7 +2169,7 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
   const candDesc =
     "现价、斐波那契回撤位（" +
     (dir === "long" ? "上涨" : "下跌") +
-    "波段 0.236/0.382/0.5/0.618/0.786）、整数关口与半位、图形位（波段高低点/前高回踩、箱体上下沿与中轨、均线位、平均成本位）、0.3/0.5/0.8/1.2 倍平均波幅" +
+    "波段 0.236/0.382/0.5/0.618/0.786）、整数关口与半位、图形位（波段高低点/前高转支撑、箱体上下沿与中轨、均线位、平均成本位；关键位一带按防插针口径挂到关键位外侧 0.35 倍波幅的针尖位）、0.5/0.8/1.2/1.8/2.5 倍平均波幅" +
     (dir === "long" ? "回踩" : "反弹") +
     "档" +
     (keyInputGiven ? "、关键位一带的价" : "") +
@@ -2016,7 +2194,7 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
       dPp > 0.005
         ? "被止损概率低 " + dPp.toFixed(2) + " 个百分点（" + curPct + "% → " + winPct + "%）"
         : dPp < -0.005
-          ? "被止损概率高 " + (-dPp).toFixed(2) + " 个百分点（" + curPct + "% → " + winPct + "%），但止损金额小得多"
+          ? "被止损概率高 " + (-dPp).toFixed(2) + " 个百分点（" + curPct + "% → " + winPct + "%）"
           : "被止损概率基本相同（" + curPct + "% → " + winPct + "%）";
     const lossClause =
       dLoss >= 0.01
@@ -2057,51 +2235,83 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
           " USDC。点「盯盘」盯的就是框里这个价；把框清空或改回推荐价就恢复按推荐价算。"
         : "你定的挂单价 " +
           fmtP(manualCand.entry) +
-          " 按当前投入金额/最多亏算不可交易（双边手续费已超过最多亏），已回退到推荐价 " +
+          " 按当前投入金额/最多亏算不可交易（双边手续费已超过最多亏，或止损收到针尖区外沿、按全额仓位算止损金额仍会超过最多亏——手动价由你定版、系统不移动），已回退到推荐价 " +
           fmtP(bestCand.entry) +
           " 计算。",
     );
   }
-  const moneyStopDist = Math.abs(entry - stop);
-  const tightGap = (effCand.r.chartStopDist - moneyStopDist) / atrAbs;
-  const tightPhrase =
-    tightGap >= 0
-      ? "全额开满把止损收紧了 " + tightGap.toFixed(2) + " 倍平均波幅，止损更紧、被扫概率更高，这是把钱用满的代价"
-      : "资金倒逼的止损比图表止损宽了 " + (-tightGap).toFixed(2) + " 倍平均波幅";
-  logic.push(
-    "止损、仓位与概率：仓位按你手动填的投入金额 " +
-      fmtInt(margin) +
-      " USDC 全额开满：数量 = 投入金额 × " +
-      lev +
-      " 倍杠杆 ÷ 开单价 = " +
-      fmtQty(qty) +
-      "，名义仓位 " +
-      fmtInt(notional) +
-      " USDC，所需保证金 " +
-      fmtInt(needMargin) +
-      " USDC（投入金额已全额使用，没有剩余）。止损由最多亏 " +
+  const finalStopDist = Math.abs(entry - stop);
+  const entryAdjusted = effCand.r.entryAdjusted;
+  const stopPulledIn = effCand.r.stopPulledIn;
+  const stopPhrase = entryAdjusted
+    ? (stopPulledIn
+        ? "最终止损取针尖区外沿：图表止损（" +
+          effCand.r.chartStopNote +
+          "）比最多亏倒逼的资金止损更远，按最多亏硬上限先移止损——从图表止损向挂单价方向收到 " +
+          fmtP(stop) +
+          "（关键位外侧 0.6 倍平均波幅那条线，再收就进针尖区、插针能扫到），还不够的部分移挂单价：挂单价从 "
+        : "最终止损就放在图表止损（" +
+          effCand.r.chartStopNote +
+          "）不动（已在针尖区外沿之外、比最多亏倒逼的资金止损更远），按最多亏硬上限只移挂单价：挂单价从 ") +
+      fmtP(effCand.r.origEntry) +
+      " 向止损方向移到 " +
+      fmtP(entry) +
+      "、缩短入场到止损的距离，移完仍在针尖区内、插针尖端照样接得住，所以这个价被扫止损时实际亏 " +
+      fmt2(stopAmount) +
+      " USDC（价格亏损加双边手续费 " +
+      fmtP(effCand.r.feeAmt) +
+      "），正好等于最多亏设置 " +
       fmtInt(maxLoss) +
-      " USDC 倒逼：止损距离 = 最多亏 ÷ 数量 − 双边手续费折算 = " +
+      " USDC、绝不超过；仓位数量与保证金仍按投入全额开满、不缩量"
+    : stopPulledIn
+      ? "最终止损从图表止损（" +
+        effCand.r.chartStopNote +
+        "）向挂单价方向收到最多亏倒逼的资金止损 " +
+        fmtP(stop) +
+        "：没有越过针尖区外沿（关键位外侧 0.6 倍平均波幅那条线），挂单价 " +
+        fmtP(entry) +
+        " 一动不动、仍钉在针尖位上能接针，所以这个价被扫止损时实际亏 " +
+        fmt2(stopAmount) +
+        " USDC（价格亏损加双边手续费 " +
+        fmtP(effCand.r.feeAmt) +
+        "），正好等于最多亏设置 " +
+        fmtInt(maxLoss) +
+        " USDC、绝不超过；仓位数量与保证金仍按投入全额开满、不缩量"
+      : "最终止损由最多亏 " +
+        fmtInt(maxLoss) +
+        " USDC 倒逼（止损距离 = 最多亏 ÷ 数量 − 双边手续费折算），且已不比图表止损（" +
+        effCand.r.chartStopNote +
+        "，止损距离 " +
+        (effCand.r.chartStopDist / atrAbs).toFixed(2) +
+        " 倍平均波幅）更近，这个价被扫止损时价格亏损加双边手续费正好亏 " +
+        fmtInt(maxLoss) +
+        " USDC";
+  logic.push(
+    "止损、仓位与概率：" +
+      ("仓位按你手动填的投入金额 " +
+        fmtInt(margin) +
+        " USDC 全额开满：数量 = 投入金额 × " +
+        lev +
+        " 倍杠杆 ÷ 开单价 = " +
+        fmtQty(qty) +
+        "，名义仓位 " +
+        fmtInt(notional) +
+        " USDC，所需保证金 " +
+        fmtInt(needMargin) +
+        " USDC（投入金额已全额使用，没有剩余）。") +
+      "止损距离 " +
       stopDistPct.toFixed(2) +
       "%（" +
-      (moneyStopDist / atrAbs).toFixed(2) +
-      " 倍平均波幅），这个价被扫止损时价格亏损加双边手续费 " +
-      fmtP(effCand.r.feeAmt) +
-      " 正好亏 " +
-      fmtInt(maxLoss) +
-      "。注意：按图表本应是" +
-      effCand.r.chartStopNote +
-      "，止损距离 " +
-      (effCand.r.chartStopDist / atrAbs).toFixed(2) +
-      " 倍平均波幅——" +
-      tightPhrase +
+      (finalStopDist / atrAbs).toFixed(2) +
+      " 倍平均波幅）。" +
+      stopPhrase +
       "。单边手续费按 " +
       fmtFeePct(feePct) +
       " 计入保本距离与数量——来源：" +
       feeLabel +
       "。被止损概率用带漂移的首达模型估：漂移强度随开单价贴关键位的程度连续变化（" +
       factorNote +
-      "），越贴着关键位开单概率越低，不再用会被止损距离约掉的简单比值，所以每个价的概率都不同；亏损期望 = 被止损概率 × 最多亏。监控中若出现已确认的不利蜡烛形态（《日本蜡烛图技术》口径），止损优先取形态证伪位，不死守这个固定百分比止损。",
+      "），越贴着关键位开单概率越低，不再用会被止损距离约掉的简单比值，所以每个价的概率都不同；亏损期望 = 被止损概率 × 实际止损金额。监控中若出现已确认的不利蜡烛形态（《日本蜡烛图技术》口径），止损优先取形态证伪位，不死守这个固定百分比止损。",
   );
   logic.push(
     "成交后操作：按挂单价挂好单后点下方「盯盘」，这笔单会自动同步到旁聊布防——价格到挂单价时在旁聊提醒你成交，成交瞬间立刻挂上初始止损 " +
@@ -2137,7 +2347,7 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
     "建议初始止损价格：" +
     fmtP(stop) +
     "\n" +
-    "对应止损金额（= 最多亏，含双边手续费）：-" +
+    "对应止损金额（含双边手续费，正好等于最多亏、绝不超过）：-" +
     fmtInt(stopAmount) +
     "\n" +
     "仓位数量（按投入金额全额开满）：" +

@@ -34,7 +34,7 @@
 // saveSideChatId, and only then deliver.
 
 import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
-import { desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import { contracts } from "@space/privileged";
 import * as schema from "./schema";
 
@@ -370,6 +370,22 @@ function finiteNum(v: unknown): number | null {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
 
+// 价格两位小数口径（2026-12-10 用户定版）：价格一律到小数点后两位，
+// 两位一样就算一样。背景：SPCX 挂单价算出四位小数 139.3346，但行情
+// 只有两位小数、K 线最高只能到 139.33，盯盘按四位原值判定永远差
+// 0.005 判未成交，而通知与页面显示的都是 139.33，用户按 139.33 已
+// 实际成交——判定与通知两个口径打架。根治：判定记录（recordFusionCheck
+// 的 rec*）与盯盘单（startWatch 写进库与 trades.json 的价格）在写入
+// 时就四舍五入到两位小数，通知、显示、盯盘判定从此是同一个价。只对
+// 新写入生效，历史记录不回写。
+export function roundPrice2(v: number): number {
+  return Math.round((v + Number.EPSILON) * 100) / 100;
+}
+
+function roundPrice2OrNull(v: number | null | undefined): number | null {
+  return v === null || v === undefined ? null : roundPrice2(v);
+}
+
 // 方向顺序校验：做多必须 stop < entry < breakeven，做空必须
 // breakeven < entry < stop。只要传进来的数违反顺序就抛错——保本价
 // 等于止损价、止损价跑到盈利侧，都属于这一类。breakeven 为 null 时
@@ -446,11 +462,14 @@ export function deriveRecFromAnaJson(anaJson: string | undefined): DerivedRec | 
     throw new Error("anaJson 数据不合理，拒绝写入：被止损概率或亏损期望超出范围");
   }
   assertDirectionOrder(dir, entry, stop, breakeven);
+  // 两位小数口径（2026-12-10 用户定版）：rec* 价格一律收敛到两位小数
+  // 再存，通知与盯盘判定同口径；顺序校验在收敛前用原值做（原值顺序
+  // 对、收敛后仍同序——收敛只抹掉两位以后的尾数）。
   return {
     dir,
-    entry,
-    stop,
-    breakeven,
+    entry: roundPrice2(entry),
+    stop: roundPrice2(stop),
+    breakeven: roundPrice2(breakeven),
     pStop,
     expLoss,
     basePStop: finiteNum(side.basePStop),
@@ -534,6 +553,69 @@ async function readFactorWeights(ctx: Ctx): Promise<Record<string, number>> {
   }
   return cleanFactorWeights({});
 }
+
+/* ===== 事件日历后端文件（2026-12-10 用户令：控制台去拿日历的后端文件）=====
+   事件窗口的数据源是事件日历的后端归档文件：每日事件日历任务（EVT）
+   写到 ~/workspace/goals/goal/hidden_files/events/<YYYY-MM-DD>/events.md
+   的最新一期，信息图与 hook 的事件窗口都读同一份。控制台原来只经特权
+   契约 readFusionEventCalendar（fs:read:events-calendar）直读这份文件，
+   但那条沙箱通道在生产里够不着归档目录、长期返回 null，页面因此整天
+   显示「事件日历暂时读不到」、事件窗口一条都算不出来（2026-12-10
+   实测：盘上 events.md 正常、信息图正常出图，只有控制台读不到）。
+   用户定版改法：控制台自己去拿这份后端文件——refreshEventCalendar 派
+   本空间自己的 agent 任务去读最新一期 events.md 原文、经
+   saveEventCalendar 存进 app_state（'events_calendar_lines' 存按 hook
+   grep 口径过滤后的 🔴 表格行、'events_calendar_meta' 存来源目录与
+   保存时刻）；getState 先试特权直读、读不到就用这份已存快照，两条路
+   都空才返回 null。每日事件日历 07:46 更新后由定时任务自动再拉一次
+   （cron 调 refreshEventCalendar），页面上的提示条也有手动重读按钮。 */
+const EVENTS_CALENDAR_LINES_KEY = "events_calendar_lines";
+const EVENTS_CALENDAR_META_KEY = "events_calendar_meta";
+
+/* 与 hook 的 grep 口径逐字一致：只留以「|」开头且带 🔴 的表格行。
+   特权契约的 handler 里有一份同样的过滤（直读路径用），改口径两处
+   必须同步。 */
+function filterEventCalendarLines(markdown: string): string {
+  return markdown
+    .split("\n")
+    .filter((l) => l.startsWith("|") && l.includes("🔴"))
+    .join("\n");
+}
+
+async function readStoredEventCalendar(ctx: Ctx): Promise<string | null> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.appState)
+    .where(eq(schema.appState.key, EVENTS_CALENDAR_LINES_KEY))
+    .limit(1);
+  const v = rows[0]?.value;
+  return v && v.length > 0 ? v : null;
+}
+
+const saveEventCalendarResponse = z.object({
+  ok: z.literal(true),
+  stored: z.boolean(),
+  redLineCount: z.number(),
+});
+
+const refreshEventCalendarResponse = z.object({
+  ok: z.literal(true),
+  started: z.boolean(),
+  message: z.string(),
+});
+
+/* refreshEventCalendar 派出去的读取任务指令：只读日历后端文件、原样
+   回存，不许改写、不许顺手做别的。任务在主人的 agent 通道里跑（与
+   每日事件日历任务同一条路），文件系统直达，不经沙箱特权通道。 */
+const EVENTS_CALENDAR_TASK_MESSAGE = [
+  "空间「投研终端｜控制台」需要你代读事件日历的后端文件：控制台页面要据此计算事件窗口（每个带具体时刻的 🔴 事件、北京时间前后各 1 小时），但控制台自己的沙箱读取通道够不着日历归档目录。你只负责把文件读回来存进控制台，不要做任何其他事。",
+  "1. 列出 ~/workspace/goals/goal/hidden_files/events/ 下名字形如 YYYY-MM-DD 的日期目录，取日期最大的一个（那就是最新一期）。",
+  "2. 读该目录里的 events.md 全文（原文，不要摘录、不要改写、不要自己先过滤）。",
+  "3. 调空间「投研终端｜控制台」（slug tou-yan-zhong-duan-kai-cang-fu-zhu-rong-he-ban）的 saveEventCalendar 动作：markdown 传 events.md 全文，sourceDir 传第 1 步选中的日期目录名。服务端会自己按口径过滤并存好。",
+  "4. 确认返回 stored=true。若 stored=false（文件里没有 🔴 行）或调用失败，在执行摘要里写清原因与你读到的目录名，不要改传别的文件、不要把旧一期的文件顶上来。",
+  "5. 只读：不要写、改、删 events 目录里的任何文件；不要碰手机日历同步队列；不需要给用户发任何消息，执行摘要里写明存回了哪一期、共多少条 🔴 行即可。",
+].join("\n");
 
 // Rewrites THIS space's monitor file with every still-armed monitor.
 // Direct write first; if the privileged channel fails, a background agent
@@ -1216,7 +1298,7 @@ export const Actions = {
 
   startWatch: defineAction({
     description:
-      "新增一笔盯盘单：每次调用都新建一笔，绝不去重——不按标的去重、也不按融合结论去重（与信号监控按标的更新参数是两回事）。同一标的可以在不同挂单价各盯一笔、多笔并存互不覆盖：例如先从手动分析建一笔，之后再从方向一致的融合结论（source='fusion'，带 checkId）建另一笔，两笔各自有自己的挂单价、止损、保本、方向与分析快照，各自独立触发、独立停止。来源是手动分析结果（source='manual'）或融合结论（source='fusion'）。把这单的标的、方向、挂单价、止损、保本、投入、数量、杠杆、支撑/阻力、观察窗口与完整分析快照存进融合版自己的 fusion_watches 表，并把全部未结束盯盘单同步到本空间自己的盯盘文件 fusion-ronghe/trades.json，fusion-ronghe-trade-watch hook 按原开仓辅助同一套触发口径逐笔盯（成交/保本/提前止损/观察窗到期/硬止损），提醒发融合旁聊。绝不写原空间的盯盘表与文件。",
+      "新增一笔盯盘单：每次调用都新建一笔，绝不去重——不按标的去重、也不按融合结论去重（与信号监控按标的更新参数是两回事）。同一标的可以在不同挂单价各盯一笔、多笔并存互不覆盖：例如先从手动分析建一笔，之后再从方向一致的融合结论（source='fusion'，带 checkId）建另一笔，两笔各自有自己的挂单价、止损、保本、方向与分析快照，各自独立触发、独立停止。来源是手动分析结果（source='manual'）或融合结论（source='fusion'）。把这单的标的、方向、挂单价、止损、保本、投入、数量、杠杆、支撑/阻力、观察窗口与完整分析快照存进融合版自己的 fusion_watches 表，并把全部未结束盯盘单同步到本空间自己的盯盘文件 fusion-ronghe/trades.json，fusion-ronghe-trade-watch hook 按原开仓辅助同一套触发口径逐笔盯（成交/保本/提前止损/观察窗到期/硬止损），提醒发融合旁聊。绝不写原空间的盯盘表与文件。价格按 2026-12-10 用户定版的两位小数口径存储：挂单价 / 止损 / 保本价 / 支撑 / 阻力写入时一律四舍五入到小数点后两位，盯盘判定与通知里写的价是同一个价，两位一样就算触及。",
     request: z.object({
       symbol: z.string().min(1).max(40),
       direction: z.enum(["long", "short"]),
@@ -1241,14 +1323,20 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const now = Date.now();
       const source = args.source ?? "manual";
+      // 两位小数口径（2026-12-10 用户定版）：这笔盯盘单的全部价格先
+      // 四舍五入到小数点后两位再校验与存储——写进库与 trades.json 的
+      // 就是通知里那个两位小数的价，hook 按它判成交/止损/关键位，
+      // 两位一样就算触及，不再差 0.005 判未成交。
+      const entry = roundPrice2(args.entry);
+      const stop = roundPrice2(args.stop);
+      const breakeven = roundPrice2OrNull(args.breakeven ?? null);
+      const support = roundPrice2OrNull(args.support ?? null);
+      const resistance = roundPrice2OrNull(args.resistance ?? null);
       // 方向顺序校验（2026-12-04 保本价记录 bug 根治）：保本价错了就不建
       // 单，绝不把错保本价带进盯盘单。保本价为空时只校验止损与挂单价。
-      assertDirectionOrder(
-        args.direction,
-        args.entry,
-        args.stop,
-        args.breakeven ?? null,
-      );
+      // 校验用收敛后的价：两位收敛把顺序抹平（止损与挂单收成同价）时
+      // 同样拒绝建单、明确报错，不许悄悄存一笔判不了的单。
+      assertDirectionOrder(args.direction, entry, stop, breakeven);
       // 不做任何去重：每次调用都新建一笔（同标的、同融合结论重复点也各建
       // 一笔），多笔并存、互不覆盖，各自独立触发与停止。
       const watchId = `fw-${now}-${Math.random().toString(36).slice(2, 8)}`;
@@ -1256,11 +1344,11 @@ export const Actions = {
         id: watchId,
         symbol: args.symbol.trim().toUpperCase(),
         direction: args.direction,
-        entry: args.entry,
-        stop: args.stop,
-        breakeven: args.breakeven ?? null,
-        support: args.support ?? null,
-        resistance: args.resistance ?? null,
+        entry,
+        stop,
+        breakeven,
+        support,
+        resistance,
         window: args.window,
         atrAbs: args.atrAbs,
         investment: args.investment,
@@ -1397,7 +1485,7 @@ export const Actions = {
 
   getState: defineAction({
     description:
-      "读取融合版的完整状态：正在监控的标的列表（多标的并存，按开始时间倒序，含布防参数快照——含每笔自己的通知阈值 notifyThresholdPct 百分数与盈亏比档位 rrTier——与监控文件确认状态）、最近的融合判定记录（每条含信号侧证据、分析侧结果与唯一融合结论，最新在前；用户已点「清除」的判定不返回，行仍留在库里）、正在盯盘的单（watches，多笔并存，最新在前，含每笔的分析快照 snapshotJson；成交/结束标记合并盯盘文件里 hook 的回写并同步回库）、已结束的盯盘记录（endedWatches，含结束时间与原因 endReason，最新在前；终态单不自动消失，只有用户调 clearEndedWatch 清除后才不返回）、事件日历最新一期 events.md 里带 🔴 的表格行（eventsMarkdown，特权契约 readFusionEventCalendar 以 fs:read:events-calendar 权限读同一份文件、按 hook 的 grep 口径过滤后返回；读不到时为 null；页面据此与 fusion-ronghe-watch.sh 同口径现算事件窗口——每个带具体时刻的 🔴 事件北京时间前后各 1 小时——让卡片上显示的当前生效窗口与 hook 判定一致）、建过盯盘的融合判定 id 列表（movedCheckIds：按全部融合来源盯盘单算——含正在盯、已结束、已被用户关闭清除的——页面据此把这些判定永久排除出最近提醒时间线：点盯盘即从最近提醒删除、关掉盯盘也不回来；这只是显示口径，判定行本身一律不动）。已关闭的监控不返回（关闭时行已被物理删除）。读状态时还顺带做文件一致性自愈：监控文件/盯盘文件里若有数据库已关闭却仍活着的任务（关闭时同步漏掉的残留），按数据库整表重写文件当场清掉，后台 hook 随即停盯；盯盘文件只清多余、不补缺失（缺失可能是 hook 刚终态触发清掉、核查员还没收尾的中间态）。任何列表都不自动删、不自动覆盖：新增一笔不会顶掉旧的。盯盘单的问题在旁聊里回答时先读这里对应那一笔的 snapshotJson 存档，不要凭印象。factorWeights 是概率因子回测校准权重（完整 9 键、键为因子名、值钳制在 [0.25, 2.0]，从未写过时全为 1.0；由 setFactorWeights 写入，页面手动分析与自动分析运行器都按它缩放各因子的修正幅度）。",
+      "读取融合版的完整状态：正在监控的标的列表（多标的并存，按开始时间倒序，含布防参数快照——含每笔自己的通知阈值 notifyThresholdPct 百分数与盈亏比档位 rrTier——与监控文件确认状态）、最近的融合判定记录（每条含信号侧证据、分析侧结果与唯一融合结论，最新在前；用户已点「清除」的判定不返回，行仍留在库里）、正在盯盘的单（watches，多笔并存，最新在前，含每笔的分析快照 snapshotJson；成交/结束标记合并盯盘文件里 hook 的回写并同步回库）、已结束的盯盘记录（endedWatches，含结束时间与原因 endReason，最新在前；终态单不自动消失，只有用户调 clearEndedWatch 清除后才不返回）、事件日历最新一期 events.md 里带 🔴 的表格行（eventsMarkdown：先经特权契约 readFusionEventCalendar 以 fs:read:events-calendar 权限直读日历后端文件、按 hook 的 grep 口径过滤后返回；沙箱通道读不到时改用 refreshEventCalendar 派 agent 从同一份后端文件读回、saveEventCalendar 存进 app_state 的快照；两条路都空时为 null；页面据此与 fusion-ronghe-watch.sh 同口径现算事件窗口——每个带具体时刻的 🔴 事件北京时间前后各 1 小时——让卡片上显示的当前生效窗口与 hook 判定一致）、建过盯盘的融合判定 id 列表（movedCheckIds：按全部融合来源盯盘单算——含正在盯、已结束、已被用户关闭清除的——页面据此把这些判定永久排除出最近提醒时间线：点盯盘即从最近提醒删除、关掉盯盘也不回来；这只是显示口径，判定行本身一律不动）。已关闭的监控不返回（关闭时行已被物理删除）。读状态时还顺带做文件一致性自愈：监控文件/盯盘文件里若有数据库已关闭却仍活着的任务（关闭时同步漏掉的残留），按数据库整表重写文件当场清掉，后台 hook 随即停盯；盯盘文件只清多余、不补缺失（缺失可能是 hook 刚终态触发清掉、核查员还没收尾的中间态）。任何列表都不自动删、不自动覆盖：新增一笔不会顶掉旧的。盯盘单的问题在旁聊里回答时先读这里对应那一笔的 snapshotJson 存档，不要凭印象。factorWeights 是概率因子回测校准权重（完整 9 键、键为因子名、值钳制在 [0.25, 2.0]，从未写过时全为 1.0；由 setFactorWeights 写入，页面手动分析与自动分析运行器都按它缩放各因子的修正幅度）。",
     request: z.object({}),
     response: z.object({
       monitors: z.array(monitorShape),
@@ -1461,11 +1549,15 @@ export const Actions = {
         .orderBy(desc(schema.fusionChecks.createdAt))
         .limit(30);
       // 事件日历最新一期 events.md 里带 🔴 的表格行：页面据此现算当前
-      // 生效的事件窗口，与 hook 读同一份文件、同一套口径（客户端
-      // activeEventWindows 本来也只解析这些行）。契约必须走
-      // fs:read:events-calendar 权限——fusion-ronghe 权限覆盖不到
-      // events 目录，曾导致这里恒为 null（2026-12-02 修复）。读不到
-      // （归档缺失）时为 null，页面就没有事件窗口，不影响其余状态。
+      // 生效的事件窗口，与 hook 读同一份后端文件、同一套口径（客户端
+      // activeEventWindows 本来也只解析这些行）。两条读取路径：先走
+      // 特权契约直读（fs:read:events-calendar）；这条沙箱通道在生产里
+      // 够不着归档目录、长期返回 null（2026-12-10 实测），所以直读为
+      // 空时改用 refreshEventCalendar 派 agent 从同一份后端文件读回、
+      // saveEventCalendar 存进 app_state 的快照（见上方「事件日历后端
+      // 文件」一节）。两条路都空时才为 null：页面没有事件窗口，但会
+      // 明确提示「事件日历暂时读不到」（2026-12-10 用户定版，不许静默
+      // 降级）；其余状态照常返回。
       let eventsMarkdown: string | null = null;
       try {
         const res = await ctx.executePrivileged(
@@ -1475,6 +1567,9 @@ export const Actions = {
         eventsMarkdown = res.lines;
       } catch {
         eventsMarkdown = null;
+      }
+      if (!eventsMarkdown) {
+        eventsMarkdown = await readStoredEventCalendar(ctx);
       }
       // 盯盘单：合并盯盘文件里 hook 回写的成交/结束标记（脚本还会把终态笔
       // 从文件里清掉，那种靠核查员调 endWatch 收尾；文件里标了 ended 的
@@ -1688,6 +1783,79 @@ export const Actions = {
     },
   }),
 
+  saveEventCalendar: defineAction({
+    description:
+      "把事件日历后端文件最新一期 events.md 的原文存进控制台（refreshEventCalendar 派出的读取任务读完文件后调用）：服务端按 hook 的 grep 口径只留以「|」开头且带 🔴 的表格行，存进 app_state 的 events_calendar_lines（getState 的 eventsMarkdown 在特权直读为空时就读这份），并把来源日期目录与保存时刻记进 events_calendar_meta。过滤后一条 🔴 行都没有时不覆盖已有快照、返回 stored=false（多半是读错了文件，宁可留旧的也不清空）；存成功返回 stored=true 与 🔴 行数。本动作只写 app_state 这两键，不碰日历归档文件、不碰任何监控/判定/盯盘数据。",
+    request: z.object({
+      markdown: z.string().min(1).max(262144),
+      sourceDir: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .optional(),
+    }),
+    response: saveEventCalendarResponse,
+    handler: async (
+      ctx,
+      args,
+    ): Promise<z.infer<typeof saveEventCalendarResponse>> => {
+      const lines = filterEventCalendarLines(args.markdown);
+      const redLineCount = lines.length > 0 ? lines.split("\n").length : 0;
+      if (redLineCount === 0) {
+        return { ok: true, stored: false, redLineCount: 0 };
+      }
+      const db = ctx.db<typeof schema>();
+      await db
+        .insert(schema.appState)
+        .values({ key: EVENTS_CALENDAR_LINES_KEY, value: lines })
+        .onConflictDoUpdate({
+          target: schema.appState.key,
+          set: { value: lines },
+        });
+      const meta = JSON.stringify({
+        sourceDir: args.sourceDir ?? null,
+        savedAt: Date.now(),
+        redLineCount,
+      });
+      await db
+        .insert(schema.appState)
+        .values({ key: EVENTS_CALENDAR_META_KEY, value: meta })
+        .onConflictDoUpdate({
+          target: schema.appState.key,
+          set: { value: meta },
+        });
+      ctx.invalidateQueries();
+      return { ok: true, stored: true, redLineCount };
+    },
+  }),
+
+  refreshEventCalendar: defineAction({
+    description:
+      "让控制台去拿事件日历的后端文件：派一个后台 agent 任务读 ~/workspace/goals/goal/hidden_files/events/ 下最新一期（日期最大目录）的 events.md 原文，再调 saveEventCalendar 存回本空间（控制台自己的沙箱特权通道够不着那个归档目录，所以改由 agent 通道去读同一份文件，与信息图、hook 同源）。每日事件日历更新后由定时任务自动调一次，页面提示「事件日历暂时读不到」时也可手动调。任务已在跑时按 dedupeKey 合并、不重复派。返回 started 是否成功启动；读取是异步的，存回后 getState 的 eventsMarkdown 自动带上新内容。",
+    request: z.object({}),
+    response: refreshEventCalendarResponse,
+    handler: async (
+      ctx,
+    ): Promise<z.infer<typeof refreshEventCalendarResponse>> => {
+      const result = await ctx.agent.spawnTask(EVENTS_CALENDAR_TASK_MESSAGE, {
+        expectsAction: "saveEventCalendar",
+        dedupeKey: "fusion-events-calendar-sync",
+      });
+      if (!result.ok) {
+        return {
+          ok: true,
+          started: false,
+          message: `读取任务未能启动：${result.error}`,
+        };
+      }
+      return {
+        ok: true,
+        started: true,
+        message:
+          "已开始去读事件日历后端文件，读完存回后事件窗口会自动补上。",
+      };
+    },
+  }),
+
   getSideChat: defineAction({
     description:
       "返回融合机会通知的投递旁聊「投研终端｜开仓辅助融合版」的名称与当前 chat_id（app_state 里存的值；从未存过时 chatId 为空串，投递方先按 name 在聊天列表里找同名旁聊，找到后调 saveSideChatId 存回）。任何投递方在向该旁聊发消息之前必须先调本动作拿到当前 chat_id 并确认旁聊还存在：若按此 id 查不到、或 id 为空且按名字也找不到（被误删），先按返回的 name 原样同名重建（创建失败最多重试 3 次），再调 saveSideChatId 把新 chat_id 存回，然后才向新旁聊投递——不要因为旁聊没了就丢消息，也不要让用户手动重建，更不要改发主聊天。",
@@ -1854,7 +2022,7 @@ export const Actions = {
 
   recordFusionCheck: defineAction({
     description:
-      "记录一次融合判定（由 fusion-ronghe-watch 的核查员在复核触发、跑完自动分析后调用，一次触发只调一次），供空间以信号监控的提醒时间线形式展示，点开每条提醒按开仓辅助的三部分呈现详情（当时输入表单快照、推荐候选价卡片含概率因子拆解、双向探测汇总）。一条记录同时存信号侧（kind、signalDir、price、level 支撑/阻力、extreme 极值、swingFrom 这一波起点、moveAtr 幅度 ATR 倍数、volRatio 确认根量比、levelDistAtr 极值离关键位距离）与分析侧（recDir 推荐方向、recEntry 挂单价、recStop 止损、recBreakeven 保本价、recPStop/recExpLoss 为计入信号因子 signalFactor 后的被止损概率与亏损期望，basePStop/baseExpLoss 为计入前原值；anaJson 存分析运行器的完整输出 JSON 原文，含当时输入快照、推荐档的止损距离/数量/保证金/止损金额/因子拆解与双向两边汇总，分析没跑成时传空串）。outcome 六种：matched=方向一致、已按融合结论通知旁聊（message 存通知原文，rec* 即唯一融合结论）；mismatch=方向不一致（rec* 存分析推荐方向那份，不通知、不出结论）；tie=两方向基本并列（rec* 全空，不通知）；failed=自动分析失败（rec* 全空，note 写失败原因，不通知）；false_alarm=复核判定误报（rec* 全空，note 写原因，不通知）；filtered=方向一致但被成交上冲过滤规则拦下（rec* 存推荐方向那份，note 写清上一单挂单价与本次这一波穿过它的事实，不通知、不出结论，2026-12-04 用户定版）。每笔留档必须同时带 notifyThresholdPct（这笔监控当时的通知阈值百分数，取触发 payload 的 notify_threshold_pct，缺失按 21）与 notified（这笔最终有没有把 matched 完整版通知发进融合旁聊：发出去了=true，只留档没发=false；mismatch / tie / failed / filtered / false_alarm 恒为 false——2026-12-04 用户定版：未通过从来不需要通知）——页面每笔监控详情里的「未通知记录」靠这两项加 outcome 分辨没通知的原因（mismatch=方向不一致，tie=两方向并列，failed=分析失败，matched=被门槛卡掉（pStop 或盈亏比），filtered=为达上一单挂单价的移动、不算新方向），漏传就分不清。matched 与 mismatch 另外带 rrValue（盈亏比门算出的 RR 值：|目标位 − 挂单价| ÷ |挂单价 − 止损价|，目标位做多取压力位、做空取支撑位；tie / failed / false_alarm 传 null）与 rrTier（当时档位，取触发 payload 的 rr_tier，缺失按 strict）：matched 被盈亏比卡掉时 outcome 仍为 matched、notified=false、message 为空，note 写清盈亏比与档位、一律用加起来等于 1 的比例写法（盈亏比数值按 盈亏占比 = RR ÷ (RR+1)、亏损占比 = 1 ÷ (RR+1) 各取两位小数换算，档位写 严格 0.79:0.21 / 标准 0.5:0.5 / 宽松 0.21:0.79；如「盈亏比 0.65:0.35，未过严格档 0.79:0.21」；不再写 1.85、1.85:1、7.9:2.1 这类老写法），页面靠 rrValue 低于 rrTier 下限认出是被盈亏比卡掉。通知投递只在 matched 时发生，且投递前先按 getSideChat 的旁聊恢复流程办。（2026-12-04 保本价根治：rec* 一律由服务端从 anaJson 自动推导，不再信任调用方手传的数字——此前核查员手抄数字把止损价抄进保本价，存下过一条保本价等于止损价的错误记录；anaJson 缺失时退回调用方传的值但做方向顺序校验，违反时拒绝写入。）",
+      "记录一次融合判定（由 fusion-ronghe-watch 的核查员在复核触发、跑完自动分析后调用，一次触发只调一次），供空间以信号监控的提醒时间线形式展示，点开每条提醒按开仓辅助的三部分呈现详情（当时输入表单快照、推荐候选价卡片含概率因子拆解、双向探测汇总）。一条记录同时存信号侧（kind、signalDir、price、level 支撑/阻力、extreme 极值、swingFrom 这一波起点、moveAtr 幅度 ATR 倍数、volRatio 确认根量比、levelDistAtr 极值离关键位距离）与分析侧（recDir 推荐方向、recEntry 挂单价、recStop 止损、recBreakeven 保本价、recPStop/recExpLoss 为计入信号因子 signalFactor 后的被止损概率与亏损期望，basePStop/baseExpLoss 为计入前原值；anaJson 存分析运行器的完整输出 JSON 原文，含当时输入快照、推荐档的止损距离/数量/保证金/止损金额/因子拆解与双向两边汇总，分析没跑成时传空串）。outcome 六种：matched=方向一致、已按融合结论通知旁聊（message 存通知原文，rec* 即唯一融合结论）；mismatch=方向不一致（rec* 存分析推荐方向那份，不通知、不出结论）；tie=两方向基本并列（rec* 全空，不通知）；failed=自动分析失败（rec* 全空，note 写失败原因，不通知）；false_alarm=复核判定误报（rec* 全空，note 写原因，不通知）；filtered=方向一致但被成交上冲过滤规则拦下（rec* 存推荐方向那份，note 写清上一单挂单价与本次这一波穿过它的事实，不通知、不出结论，2026-12-04 用户定版；2026-12-10 用户追加：filtered 只在真有上一单时才成立——上一单 = 同一监控同一标的最新一条 outcome=matched 且 notified=true、未被清除、且未被移入盯盘的结论；服务端写入前会查库核对，查不到真实上一单时直接拒绝写入并抛错，这种情况绝不能记 filtered、不能按碰撞过滤，必须把这次触发按正常信号重新判定后另行记录）。每笔留档必须同时带 notifyThresholdPct（这笔监控当时的通知阈值百分数，取触发 payload 的 notify_threshold_pct，缺失按 21）与 notified（这笔最终有没有把 matched 完整版通知发进融合旁聊：发出去了=true，只留档没发=false；mismatch / tie / failed / filtered / false_alarm 恒为 false——2026-12-04 用户定版：未通过从来不需要通知）——页面每笔监控详情里的「未通知记录」靠这两项加 outcome 分辨没通知的原因（mismatch=方向不一致，tie=两方向并列，failed=分析失败，matched=被门槛卡掉（pStop 或盈亏比），filtered=上一单还没成交，这一波只是价格走到上一单的挂单价、去成交那一单，不算新机会），漏传就分不清。matched 与 mismatch 另外带 rrValue（盈亏比门算出的 RR 值：|目标位 − 挂单价| ÷ |挂单价 − 止损价|，目标位做多取压力位、做空取支撑位；tie / failed / false_alarm 传 null）与 rrTier（当时档位，取触发 payload 的 rr_tier，缺失按 strict）：matched 被盈亏比卡掉时 outcome 仍为 matched、notified=false、message 为空，note 写清盈亏比与档位、一律用加起来等于 1 的比例写法（盈亏比数值按 盈亏占比 = RR ÷ (RR+1)、亏损占比 = 1 ÷ (RR+1) 各取两位小数换算，档位写 严格 0.79:0.21 / 标准 0.5:0.5 / 宽松 0.21:0.79；如「盈亏比 0.65:0.35，未过严格档 0.79:0.21」；不再写 1.85、1.85:1、7.9:2.1 这类老写法），页面靠 rrValue 低于 rrTier 下限认出是被盈亏比卡掉。通知投递只在 matched 时发生，且投递前先按 getSideChat 的旁聊恢复流程办。（2026-12-04 保本价根治：rec* 一律由服务端从 anaJson 自动推导，不再信任调用方手传的数字——此前核查员手抄数字把止损价抄进保本价，存下过一条保本价等于止损价的错误记录；anaJson 缺失时退回调用方传的值但做方向顺序校验，违反时拒绝写入。）（2026-12-10 用户定版·两位小数口径：rec* 的挂单价 / 止损 / 保本价在写入时一律四舍五入到小数点后两位——价格到两位就行、两位一样就算一样，通知里写的价与盯盘判定用的价从此是同一个价，不再出现挂单价 139.3346 而 K 线最高只有 139.33、差 0.005 判未成交的事；anaJson 原文不改、仍存分析运行器的完整输出。）",
     request: z.object({
       monitorId: z.string().min(1).max(80),
       symbol: z.string().min(1).max(40),
@@ -1891,6 +2059,49 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const now = Date.now();
       const checkId = `fc-${now}-${Math.random().toString(36).slice(2, 8)}`;
+      // 成交上冲过滤的前置校验（2026-12-10 用户令）：outcome=filtered
+      // 只在真有「上一单」时才成立——上一单 = 同一监控、同一标的最新
+      // 一条 outcome=matched 且 notified=1、未被清除（cleared=0）、且
+      // 没有被移入盯盘（fusion_watches 里没有 check_id 指向它的行；
+      // 移入盯盘的结论已由盯盘单接管、不再算挂着的上一单，其盯盘单
+      // 无论成交与否都不回算）。查不到这样的上一单（已被用户清除、
+      // 从未写进库、或已移入盯盘）时拒绝写入 filtered：不许记这条
+      // 原因、不留档，核查员必须把这次触发按正常信号重新判定（方向
+      // 一致且两道门都过就 matched 正常通知，被门卡住就 matched +
+      // notified=false，方向不一致就 mismatch）。真有上一单时的碰撞
+      // 去重规则本身不变，仍由核查员按原口径判定穿过/碰到挂单价。
+      if (args.outcome === "filtered") {
+        const symbolNorm = args.symbol.trim().toUpperCase();
+        const prevRows = await db
+          .select({ id: schema.fusionChecks.id })
+          .from(schema.fusionChecks)
+          .where(
+            and(
+              eq(schema.fusionChecks.monitorId, args.monitorId),
+              eq(schema.fusionChecks.symbol, symbolNorm),
+              eq(schema.fusionChecks.outcome, "matched"),
+              eq(schema.fusionChecks.notified, 1),
+              eq(schema.fusionChecks.cleared, 0),
+            ),
+          )
+          .orderBy(desc(schema.fusionChecks.createdAt))
+          .limit(1);
+        const prev = prevRows[0];
+        let hasPrevOrder = false;
+        if (prev) {
+          const watchRows = await db
+            .select({ id: schema.fusionWatches.id })
+            .from(schema.fusionWatches)
+            .where(eq(schema.fusionWatches.checkId, prev.id))
+            .limit(1);
+          hasPrevOrder = watchRows.length === 0;
+        }
+        if (!hasPrevOrder) {
+          throw new Error(
+            "没有真实上一单（最新一条已通知的 matched 结论不存在、已被清除或已移入盯盘），不能按成交上冲过滤记 filtered：这次触发必须按正常信号重新判定后另行记录，不要用 filtered 留档。",
+          );
+        }
+      }
       // 保本价记录 bug 根治（2026-12-04）：anaJson 是唯一的事实源。
       // anaJson 非空时 rec* 一律从 anaJson 推导，调用方手传的 rec* 数字
       // 直接忽略（核查员不再手抄，见 fusion-ronghe-watch 提示词）；
@@ -1928,9 +2139,11 @@ export const Actions = {
         baseExpLoss = null;
       } else {
         recDir = args.recDir ?? null;
-        recEntry = args.recEntry ?? null;
-        recStop = args.recStop ?? null;
-        recBreakeven = args.recBreakeven ?? null;
+        // 两位小数口径（2026-12-10 用户定版）：手传价格同样先收敛到
+        // 两位小数再校验与存储，与 anaJson 推导路径同口径。
+        recEntry = roundPrice2OrNull(args.recEntry ?? null);
+        recStop = roundPrice2OrNull(args.recStop ?? null);
+        recBreakeven = roundPrice2OrNull(args.recBreakeven ?? null);
         recPStop = args.recPStop ?? null;
         recExpLoss = args.recExpLoss ?? null;
         basePStop = args.basePStop ?? null;
