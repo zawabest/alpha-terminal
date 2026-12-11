@@ -37,9 +37,9 @@ from collections import OrderedDict
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageChops
 
-BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-09')
+BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-11')
 SRC = BASE / 'events.md'
-OUT_V = BASE / 'infographic_20261209_v2.png'
+OUT_V = BASE / 'infographic_20261211_v11.png'
 OUT_C = BASE / 'infographic.png'
 REG = '/home/hatch/.fonts/static/NotoSansSC-Regular.otf'
 BOLD = '/home/hatch/.fonts/static/NotoSansSC-Bold.otf'
@@ -184,11 +184,18 @@ DIRECTIONS = [
     ('3 年期国债', [('美债', '利多'), ('美股', '利多')]),
     ('FERC', [('电力股', '利多'), ('数据中心', '利空')]),
     ('10 年期国债', [('美债', '利多'), ('美股', '利多')]),
-    ('SpaceX', [('SPCX', '利多'), ('美股', '中性')]),
+    ('SPCX', [('SPCX', '利多'), ('美股', '中性')]),
     ('FOMC', [('美股', '利多'), ('2Y', '利空')]),
     ('Broadcom', [('AVGO', '利多'), ('AI股', '利多')]),
     ('Adobe', [('ADBE', '利空'), ('软件股', '利空')]),
     ('DRAM', [('MU', '利多'), ('内存股', '利多')]),
+    ('Ciena', [('CIEN', '利空'), ('光通信股', '利空')]),
+    ('30 年期国债', [('美债', '利空'), ('美股', '中性')]),
+    ('ERCOT', [('电力股', '利多'), ('数据中心', '利多')]),
+    ('CPI', [('美股', '利空'), ('2Y', '利空')]),
+    ('台积电', [('TSM', '利多'), ('AI股', '利多')]),
+    ('Costco', [('COST', '利多'), ('消费股', '利多')]),
+    ('Colossus', [('电力股', '利多'), ('数据中心', '利多')]),
 ]
 
 # Expected (not yet published) direction, one-to-one onto assets, based on
@@ -219,16 +226,43 @@ DIRECTIONS = [
 # 12-08; IRGC claims 3-4 more tankers hit mines (unverified); CENTCOM hit
 # Angola-flagged Fogas 12-07; Goldman: Nov Gulf exports 88% of 2025 avg.
 # All other directions unchanged.
+# 2026-12-11 round (Fri, window unchanged 12-07 ~ 12-18): 7 rows newly
+# published (CPI, TSM, Ciena, ERCOT, Colossus 3, 30Y auction, Costco)
+# -> moved to DIRECTIONS; 'SpaceX' key renamed to 'SPCX' so the Colossus
+# row (event name also contains 'SpaceX') matches exactly one key.
+# CPI: headline -0.1% MoM (exp -0.1%), core +0.2% MoM (exp +0.2%, unrounded
+# +0.245%), YoY 3.7% / core 2.9% (Sep core 2.6%); in line but core YoY
+# accelerated on top of the hawkish Dec hike signal -> S&P -2.91% to
+# 7046.57, Nasdaq -3.03%, Dow -3.13%, VIX 26.28, DXY 105.73 -> bearish.
+# TSM: Nov rev NT$561.91bn (+63.5% YoY, -4.3% MoM), record November,
+# 2nd-highest month ever; Jan-Nov NT$5,047.52bn (+45.3%); Oct+Nov on Q4
+# guide midpoint pace -> bullish.
+# Ciena: Q4 rev $1.80bn (+33%, cons ~$1.76bn) but adj EPS $1.89 missed
+# cons $2.05-2.08; adj GM 41.5% (inventory charge -3.4pp); FY27 guide
+# ~$8.6bn raised, backlog record $10.9bn, new $5bn buyback; shares -11.6%
+# -> bearish (earnings judged by reaction + guidance, not headline beat).
+# 30Y: high yield 5.300% (prev 5.441%, WI 5.288-5.289%, tail ~1.1bp),
+# BTC 2.57 (prev 2.36, 12m avg 2.44), indirects 70.8%; small tail, yield
+# ticked up to ~5.298% after -> bonds bearish, stocks neutral.
+# Costco: Q1 net sales $74.36bn (+12.7%), total rev $75.77bn, diluted EPS
+# $5.66 (incl $0.73 one-offs; ex-items ~$4.93 vs cons ~$4.89-4.92);
+# comps +11.0% (US +12.2%), ex-gas/FX +7.7%, digital +19.6%; AH +~0.25%
+# -> bullish.
+# Colossus 3: Cochise P&Z voted 7-2 late Dec 9 to approve the ~$50bn,
+# 6GW campus special use permit (13 staff conditions + net-zero water,
+# no evaporative spray cooling); still needs Board of Supervisors +
+# Arizona Corp Commission; 15-day appeal window -> bullish.
+# ERCOT: Batch Zero audit filed 12-10 (PUCT 59142): 234 of 252 loads
+# (155,555 MW) eligible, 18 (11,237 MW) disqualified; community report
+# ~56,000 data points from 400+ facilities; PUCT reviews 12-17, study
+# resumes Jan -> bullish (process moving, most cleared).
+# US-Iran 12-11 update: IRGC claims 2 more tankers exploded + 1 mine hit
+# (unverified); US pressing owners to accept more risk; Brent ~$89.6-90.1
+# (settlement prints differ), WTI ~$81.4-81.9; EIA sees 2027 Brent avg
+# ~$85; Hormuz transits ~50% of pre-war (carried).
 EXPECTED_DIRECTIONS = [
-    ('CPI', [('美股', '利空'), ('2Y', '利空')]),
-    ('30 年期国债', [('美债', '利多'), ('美股', '利多')]),
-    ('Costco', [('COST', '利多'), ('消费股', '利多')]),
     ('罗素', [('美股', '中性')]),
     ('PJM 2029/30', [('电力股', '利多'), ('数据中心', '利空')]),
-    ('台积电', [('TSM', '利多'), ('AI股', '利多')]),
-    ('ERCOT', [('电力股', '中性'), ('数据中心', '中性')]),
-    ('Colossus', [('电力股', '利多'), ('数据中心', '利多')]),
-    ('Ciena', [('CIEN', '利多'), ('光通信股', '利多')]),
     ('Warren', [('NVDA', '中性'), ('AI股', '中性')]),
     ('PPI', [('美股', '利空'), ('2Y', '利空')]),
     ('Anthropic', [('AI股', '利空'), ('美股', '利空')]),
@@ -338,7 +372,7 @@ _glass_card(base, (MARGIN, y, W - MARGIN, y + TITLE_H), 16)
 hl_lines.append((MARGIN + 16, y + 1, W - MARGIN - 16))
 # 2026-11-07 用户要求：标题栏左侧蓝色竖线去掉（原 MARGIN+14 宽蓝条已删）
 d.text((MARGIN + 40, y + 26), '投研终端｜事件日历', font=f_title, fill=TEXT)
-d.text((MARGIN + 40, y + 102), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-09 07:46  ｜  窗口：2026-12-07 ~ 2026-12-18  ｜  日期与时间均为北京时间',
+d.text((MARGIN + 40, y + 102), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-11 07:46  ｜  窗口：2026-12-07 ~ 2026-12-18  ｜  日期与时间均为北京时间',
        font=f_sub, fill=MUTED)
 y += TITLE_H + 24
 # column header band: left edge MARGIN+18, right W-MARGIN-6
