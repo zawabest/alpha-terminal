@@ -12,7 +12,7 @@ schedule:
 delivery: []
 metadata:
   tags: [cron:flexible-time]
-  originating_chat_context_json: '{"chat_id":"ab4781c0-b61a-4848-a44e-0aae74f33e2e","origin_provider":"main","original_reply_target_id":"ab4781c0-b61a-4848-a44e-0aae74f33e2e","chat_kind":"direct","conversation_id":"ab4781c0-b61a-4848-a44e-0aae74f33e2e","parent_conversation_id":"d9ed70e3-e377-44cd-8cb3-257a7d60bae6","provider":"main","delivery_target_id":"ab4781c0-b61a-4848-a44e-0aae74f33e2e","event_kind":"message","require_mention":false,"device":"app-audio","device_id":"094fad4f-9168-48b6-b8b5-3f58d16c5f48","voice_call_id":"8B8D34B5-1500-47F3-A2B6-D29E47D4246D"}'
+  originating_chat_context_json: '{"chat_id":"26efa77b-c40d-4e81-bc6a-efa3b5a215fa","origin_provider":"main","chat_kind":"direct","event_kind":"message","require_mention":false,"device_id":"094fad4f-9168-48b6-b8b5-3f58d16c5f48"}'
   presentation_locale: zh-CN
 ---
 # AI Infrastructure 产业链周报（每周）
@@ -52,9 +52,9 @@ metadata:
 ## 3. 生成用户版信息图（给人看，必须真实生成）
 基于本轮 weekly.md，用 Python PIL 实际生成一张用户版信息图（PNG），生成脚本一并归档为同目录 `gen_infographic.py`。生成脚本的规范版在 `~/alpha-terminal/scripts/ai-infra/gen_infographic.py`：每轮复制规范版到本轮归档目录、替换数据/日期与 BASE/OUT 路径后运行，不要从上一轮目录复制；模板本身改动时同步更新规范版并提交。禁止用图片描述/提示词/ASCII 代替，禁止把完整版文字缩小字号硬塞进图。
 - 语言（用户 2026-10-06 要求）：用户可见的一切输出（信息图文字、旁聊消息）尽量用中文：有准确中文表达的就用中文（如瓶颈强度、供应链动向、直接受益），实在没有准确中文的才保留英文；技术术语用中英对照（如 HBM4（高带宽内存）、CPO（共封装光学）、液冷、1.6T 光模块）；无准确中文的产品名保留英文原名（如 NVL72、Suncatcher）。公司名一律附带股票代码（如 NVIDIA(NVDA)），中英文皆然。
-- 模块卡片（2026-10-06 用户要求）：8 个模块每个独立装进一张卡片——卡片底色 #152137、主题色描边、左侧主题色色条，一眼分清边界。标题栏不装箱。
+- 模块卡片（2026-12-12 用户选定谷歌 Material 3 Expressive，与市场雷达 gen_v11 同口径）：8 个模块每个独立装进一张卡片——tonal surfaceContainer 卡片底（#1D1B20/#211F26 交替）、36 大圆角、模块标题 tonal pill chip，无描边、无左侧色条。标题栏不装箱。
 - 数据密度：每个模块尽量带关键数字（周涨跌幅、交期周数、涨价幅度、订单金额），少用形容词。关键公司栏每家附周涨跌幅（Yahoo Finance 日线，上周一收盘→本周收盘；抓取失败标注"暂缺"不阻塞）。新兴技术每项配一句话"人话解释"（2026-10-06 用户要求：不只写名字，要简要说清是干什么的）。
-- 版式：深色终端风长图，宽度建议 1600px，高度按内容自然延展、不得截断；底色 #090F1B、主文字 #EBF2FB、次文字 #A5B8D1。字体 `/home/hatch/.fonts/NotoSansSC.ttf`，正文不小于 20px，正文必须显式固定 Medium、标题 Bold，禁止 Thin/Light。
+- 版式：谷歌 Material 3 Expressive 深色长图，宽度建议 1600px，高度按内容自然延展、不得截断；底色 surface #141216、主文字 #E6E1E5、次文字 #CAC4D0，红 #F2B8B5、绿 #A8DAB5、橙 #FFB877，无蓝底。字体静态字重 `/home/hatch/.fonts/static/NotoSansSC-Regular.otf`（正文）/ `NotoSansSC-Bold.otf`（标题），正文不小于 20px，禁止可变字体 NotoSansSC.ttf（PIL 默认 Thin）与 stroke_width 描边加粗。
 - 标题栏：「投研终端｜AI 基础设施周报」+ 本周日期范围。
 - 内容（8 节简报的可视化浓缩，手机 30 秒可读）：
   1. 本周五大事件：每条一句话（事件→影响），带事实等级点（◆官方/◇传闻）。

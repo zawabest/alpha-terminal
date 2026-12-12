@@ -1,55 +1,41 @@
 import { useId } from "react";
 
-/* ===== 监控卡片价格旁的小趋势图标（纯展示，不参与任何判定） =====
-   判定只看已收盘的 15 分钟 K 线动量，绝不看 30 秒现价跳动（旧版拿
-   30 秒价格序列判方向、阈值又小，价格噪声一抖图标就翻，用户
-   2026-12-03 报的 bug 就是这个）。判定本体在服务端 fetchLivePrices
-   里与现价同一次响应算好带回（serverClassifyTrend，与下面这套口径
-   逐字一致），客户端只做防抖保持——图标与价格同轮落地，不再逐标
-   的直连拉 K 线、各出各的。口径：
-   - 取最近 6 根已收盘 15 分钟 K 线的收盘价；ATR 用同一批 K 线现
-     算，拉不到 ATR 时退回最近收盘价的 1%。
-   - 相邻收盘价步长超过 0.15×ATR 才算有意义的步；有意义的步里方向
-     反转 ≥3 次 → 波动（折线）。单次回踩只产生 2 次翻转、仍按净
-     变化判方向，不会把趋势中的一次回调误报成波动。
-   - 否则看窗口首尾净变化：> 0.5×ATR → 上行（↗）；< −0.5×ATR →
-     下行（↘）；其余 → 横盘（一条短横线，无箭头）。
-   - 防抖/保持：图标状态只在一根新的 K 线收盘时才可能变；新方向要
-     在连续 TREND_CONFIRM 根新收盘 K 线上都成立才切换显示，单根
-     K 线的异动只记为待确认、不翻图标。所以图标最快 15 分钟才有
-     可能变、通常要 30 分钟才确认切换。
-   已收盘 K 线不足 3 根时不显示图标。 */
+/* ===== 监控卡片价格旁的小趋势图标（贝叶斯 v1 状态后验）=====
+   判定本体在服务端 fetchLivePrices：HMM 状态后验递推（涨/跌/横盘/
+   波动四态，转移/发射由 45 天回放 EM 估计，对角 0.80–0.91 即状态
+   黏性），与现价同一次响应带回四态后验 probs。客户端只做迟滞显示：
+   新状态后验须领先当前显示状态 ≥0.15（离线扫描选定的迟滞带宽，
+   切换频率较旧无记忆分类约降一半）才切换，且只在新 K 线收盘时
+   评估——单根噪声翻不动图标，图标真实反映当前状态。呼吸光晕形状/
+   颜色规则一字不动，只换状态判定来源。 */
 export type TrendKind = "up" | "down" | "flat" | "volatile";
-const TREND_CONFIRM = 2;
+const TREND_ORDER: TrendKind[] = ["up", "down", "flat", "volatile"];
+const HYSTERESIS_BAND = 0.15;
 
 /* 趋势图标的保持状态（每个标的一份，只存浏览器内存）：shown 是正在
-   显示的方向；pending/pendingCt 是待确认的新方向及其连续成立的
-   新收盘 K 线根数；lastCt 是上次评估时最新一根已收盘 K 线的收盘
-   时刻——没有新 K 线收盘时直接沿用旧状态，判定不可能变。 */
+   显示的状态；lastCt 是上次评估时最新一根已收盘 K 线的收盘时刻——
+   没有新 K 线收盘时直接沿用旧状态，后验不可能变。 */
 export interface TrendHold {
   shown: TrendKind;
-  pending: TrendKind | null;
-  pendingCt: number;
   lastCt: number;
 }
 
 export function nextTrendHold(
   prev: TrendHold | null,
-  kind: TrendKind,
+  probs: number[],
   lastCt: number,
 ): TrendHold {
-  if (prev === null) {
-    return { shown: kind, pending: null, pendingCt: 0, lastCt };
-  }
+  let top = 0;
+  for (let k = 1; k < 4; k++)
+    if ((probs[k] ?? 0) > (probs[top] ?? 0)) top = k;
+  const topKind = TREND_ORDER[top] as TrendKind;
+  if (prev === null) return { shown: topKind, lastCt };
   if (lastCt <= prev.lastCt) return prev;
-  if (kind === prev.shown) {
-    return { shown: kind, pending: null, pendingCt: 0, lastCt };
-  }
-  const pendingCt = prev.pending === kind ? prev.pendingCt + 1 : 1;
-  if (pendingCt >= TREND_CONFIRM) {
-    return { shown: kind, pending: null, pendingCt: 0, lastCt };
-  }
-  return { shown: prev.shown, pending: kind, pendingCt, lastCt };
+  if (topKind === prev.shown) return { shown: topKind, lastCt };
+  const shownIdx = TREND_ORDER.indexOf(prev.shown);
+  const lead = (probs[top] ?? 0) - (probs[shownIdx] ?? 0);
+  if (lead >= HYSTERESIS_BAND) return { shown: topKind, lastCt };
+  return { shown: prev.shown, lastCt };
 }
 
 const TREND_LABEL: Record<TrendKind, string> = {
@@ -152,22 +138,22 @@ export function TrendIcon({ kind }: { kind: TrendKind }) {
   );
 }
 
-/* ===== 监控卡片价格旁的拐点提醒图标（与趋势图标是两个独立图标） =====
-   该标的在「最近提醒」里有已通知的拐点判定时才显示，按该标的最新一条
-   判定的方向画，二选一：
+/* ===== 监控卡片价格旁的拐点图标（贝叶斯 v1，与监控同源）=====
+   当前候选段的拐点后验 ≥ τ=0.62（与监控触发同一份信念、同一阈值）
+   时才显示，按过线方向画，二选一：
    - rebound（跌不动反弹 · 做多信号）：先往下、再从低点拐上去的 V 形
      折线箭头，箭头朝上，绿色；
    - resistance_reject（涨不动回落 · 做空信号）：先往上、再从高点拐
      下来的倒 V 形折线箭头，箭头朝下，红色。
-   数据直接取 getState 的 checks（与下方最近提醒列表同一份、已按时间
-   倒序），从未通知过的 false_alarm 不算提醒、不显示。它只标记「最近
-   触发过哪种拐点」。显示规则（2026-12-03 用户定版）：有最近拐点
-   提醒时，价格旁只显示反弹图标、不显示趋势图标；没有提醒时才显示
-   趋势图标。二选一，同一张卡片同一时刻绝不同时出现两个图标。 */
+   数据由服务端 fetchLivePrices 随趋势后验同一次带回（turn/
+   turnPosterior），不再拿最近一条历史判定冒充当前状态——后验跌回
+   τ 以下图标就消失。显示规则不变：有拐点图标时只显示它、不显示
+   趋势图标；没有时才显示趋势图标。二选一，同一张卡片同一时刻
+   绝不同时出现两个图标。 */
 export type SignalKind = "rebound" | "resistance_reject";
 const SIGNAL_LABEL: Record<SignalKind, string> = {
-  rebound: "最近提醒：跌不动反弹（做多信号）",
-  resistance_reject: "最近提醒：涨不动回落（做空信号）",
+  rebound: "拐点后验过线：跌不动反弹（做多信号）",
+  resistance_reject: "拐点后验过线：涨不动回落（做空信号）",
 };
 /* 与信号监控空间的拐点图标逐字一致（16 单位框、描边 2）。 */
 const SIGNAL_PATH: Record<SignalKind, string> = {

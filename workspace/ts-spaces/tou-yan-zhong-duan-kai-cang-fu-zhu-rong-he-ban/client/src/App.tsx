@@ -137,13 +137,16 @@ export function App() {
   const [prices, setPrices] = useState<Record<string, number>>({});
   /* 每个标的的趋势图标显示方向（只供监控卡片价格旁的趋势图标用，
      纯展示、不进任何监控/分析判定）：由已收盘 15 分钟 K 线动量算出、
-     经 nextTrendHold 防抖保持，30 秒现价不参与。判定由服务端在
+     经 nextTrendHold 迟滞保持（贝叶斯 v1），30 秒现价不参与。判定由服务端在
      fetchLivePrices 同一次响应里随价格一起带回（手机直连拉 K 线
-     时通时不通、各标的图标会错开时间冒出来），客户端只做防抖保持。
+     时通时不通、各标的图标会错开时间冒出来），客户端只做迟滞显示。
      trendHoldRef 存每标的的保持状态，trendFetchRef 存每标的上次随
      刷价请求趋势的时刻（60 秒内不重复请求，已收盘集合 15 分钟才变
      一次）。 */
   const [trendBySymbol, setTrendBySymbol] = useState<Record<string, TrendKind>>({});
+  /* 贝叶斯 v1 拐点图标：当前候选段后验 ≥ τ 的方向（服务端随趋势后验
+     同一次带回），后验跌回 τ 以下即消失，不拿历史判定冒充当前状态。 */
+  const [turnBySymbol, setTurnBySymbol] = useState<Record<string, SignalKind>>({});
   const trendHoldRef = useRef<Record<string, TrendHold>>({});
   const trendFetchRef = useRef<Record<string, number>>({});
   /* priceLoadRef 指向当前价格 effect 的 load（标的集合变了跟着换），
@@ -267,18 +270,6 @@ export function App() {
   const checks: Check[] = stateQuery.data?.checks ?? [];
   /* 最近提醒时间线的过滤在盯盘列表划分之后算（见下方 notifiedChecks）：
      已建过盯盘的融合结论整卡移入正在盯盘、时间线里不再显示。 */
-  /* 每个标的最近一次拐点提醒的方向（供监控卡片价格旁的拐点图标）：
-     checks 已按时间倒序，第一条命中的就是该标的最新一条；从未通知过
-     的 false_alarm 跳过、不算提醒。没有已通知判定的标的不在表里、
-     卡片上就不显示拐点图标。 */
-  const latestSignalBySymbol = useMemo(() => {
-    const map: Record<string, SignalKind> = {};
-    for (const c of checks) {
-      if (c.outcome === "false_alarm") continue;
-      if (map[c.symbol] === undefined) map[c.symbol] = c.kind;
-    }
-    return map;
-  }, [checks]);
   /* 盯盘列表划分兜底：服务端已按 ended 划分 watches / endedWatches，这里
      再按行自己的 endedAt 复核一遍——带结束时间的行一律归已结束（哪怕它
      出现在 watches 里，也并回已结束区展示、只带「清除」），未结束的行
@@ -661,7 +652,7 @@ export function App() {
            器直连 Hyperliquid 在大陆电信网络下不通，服务端本机拉是通
            的。一次取回全部标的的价与趋势判定，口径与原客户端直拉一
            致（现价 = l2Book 中间价 / 币安 ticker；趋势 = 已收盘 15
-           分钟 K 线动量，与 classifyCandleTrend 同口径在服务端算），
+           分钟 K 线，HMM 状态后验在服务端算、贝叶斯 v1），
            拿不到的标的价格返回 null、不写价——从没成功过的卡片如实
            显示「—」、图标也不出现，不回退布防价。 */
         const res = await api
@@ -683,18 +674,20 @@ export function App() {
           return next;
         });
         /* 趋势图标与价格同一轮落地：服务端回的判定先过 nextTrendHold
-           防抖（连续 2 根新收盘 K 线才切换显示）再写 trendBySymbol；
+           迟滞（新状态后验领先当前显示 ≥0.15 才切换）再写 trendBySymbol；
            本轮没判出的标的保留上次图标、不拿现价顶替，并释放 60 秒
            门让下一轮重试。 */
         for (const sym of dueTrendSymbols) {
           const t = res.trends[sym];
-          if (!t || t.kind === null || t.lastCt === null) {
+          if (!t || t.kind === null || t.lastCt === null || !t.probs) {
             if (trendFetchRef.current[sym] === fetchStartedAt)
               trendFetchRef.current[sym] = 0;
             continue;
           }
+          // 贝叶斯 v1：HMM 四态后验 + 迟滞带宽 0.15 决定显示状态；
+          // 拐点 V 图标只认当前后验过 τ（t.turn），不过线即清除。
           const prevHold = trendHoldRef.current[sym] ?? null;
-          const nextHold = nextTrendHold(prevHold, t.kind, t.lastCt);
+          const nextHold = nextTrendHold(prevHold, t.probs, t.lastCt);
           trendHoldRef.current[sym] = nextHold;
           if (prevHold === null || prevHold.shown !== nextHold.shown) {
             setTrendBySymbol((prev) =>
@@ -703,6 +696,15 @@ export function App() {
                 : { ...prev, [sym]: nextHold.shown },
             );
           }
+          setTurnBySymbol((prev) => {
+            if (t.turn === null) {
+              if (prev[sym] === undefined) return prev;
+              const next = { ...prev };
+              delete next[sym];
+              return next;
+            }
+            return prev[sym] === t.turn ? prev : { ...prev, [sym]: t.turn };
+          });
         }
       } finally {
         priceLoadInFlightRef.current = false;
@@ -1418,7 +1420,7 @@ export function App() {
                 m={m}
                 price={prices[m.symbol] ?? null}
                 trend={trendBySymbol[m.symbol] ?? null}
-                signal={latestSignalBySymbol[m.symbol] ?? null}
+                signal={turnBySymbol[m.symbol] ?? null}
                 inWindow
                 nextWindow={null}
                 nowMs={nowMs}
@@ -1504,7 +1506,7 @@ export function App() {
                     w={w}
                     price={prices[w.symbol] ?? null}
                     trend={trendBySymbol[w.symbol] ?? null}
-                    signal={latestSignalBySymbol[w.symbol] ?? null}
+                    signal={turnBySymbol[w.symbol] ?? null}
                     onStop={() => clearWatchMutation.mutate(w.id)}
                     stopPending={clearWatchMutation.isPending}
                   />
@@ -1516,7 +1518,7 @@ export function App() {
                   w={w}
                   price={prices[w.symbol] ?? null}
                   trend={trendBySymbol[w.symbol] ?? null}
-                  signal={latestSignalBySymbol[w.symbol] ?? null}
+                  signal={turnBySymbol[w.symbol] ?? null}
                   onStop={() => clearWatchMutation.mutate(w.id)}
                   stopPending={clearWatchMutation.isPending}
                 />
@@ -1831,6 +1833,12 @@ export function App() {
             </p>
           )}
         </section>
+
+        {/* 引擎版本标注（贝叶斯 v1，2026-12-12 用户令）：小字一行，
+            判定记录、参数文件与代码注释同标，回测按版本分开统计。 */}
+        <p className="pt-6 text-center text-xs text-[var(--dim)]">
+          {stateQuery.data?.engineVersion ?? "贝叶斯 v1"}
+        </p>
       </div>
     </div>
   );

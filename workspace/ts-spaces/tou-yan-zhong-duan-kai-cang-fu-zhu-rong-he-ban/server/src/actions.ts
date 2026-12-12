@@ -37,6 +37,13 @@ import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk"
 import { and, desc, eq, ne } from "drizzle-orm";
 import { contracts } from "@space/privileged";
 import * as schema from "./schema";
+import {
+  BAYES_TAU,
+  ENGINE_VERSION,
+  hmmStatePosterior,
+  turnPosteriors,
+  type BayesCandle,
+} from "./bayes";
 
 type FileMonitor = {
   id?: unknown;
@@ -154,6 +161,9 @@ const checkShape = z.object({
   // failed / false_alarm 为 null；2026-12-04 之前的旧记录为 null）。
   rrValue: z.number().nullable(),
   rrTier: z.enum(["strict", "standard", "loose"]).nullable(),
+  // 引擎版本标注（贝叶斯 v1，2026-12-12 用户令）：新判定记
+  // 「贝叶斯 v1」，历史记录为 null（升级前旧引擎），回测按版本分开统计。
+  engineVersion: z.string().nullable(),
   createdAt: z.number(),
 });
 
@@ -508,6 +518,61 @@ async function readSideChatId(ctx: Ctx): Promise<string> {
    因子名与 client/src/full-engine.ts 里 FactorItem 的 name 逐字一致。 */
 const FACTOR_WEIGHT_KEY = "factor_weights";
 const FACTOR_WEIGHT_AUDIT_KEY = "factor_weights_audit";
+/* 贝叶斯 v1 因子 Beta 后验（2026-12-12 用户令）：每因子命中率
+   θ_i ~ Beta(α_i, β_i)，生效权重 w = 1 + (θ − 0.5) 为后验均值映射；
+   先验由现行权重换算（先验强度 = 等效样本数 20）。每周回测批量更新
+   α/β（setFactorWeights 的 factorBeta 入参）并保留 OOS 硬门；没存过
+   时按现权重现算先验。存 app_state 的 factor_beta（完整 9 键）。 */
+const FACTOR_BETA_KEY = "factor_beta";
+type FactorBetaMap = Record<string, { alpha: number; beta: number }>;
+
+function betaFromWeights(weights: Record<string, number>): FactorBetaMap {
+  const out: FactorBetaMap = {};
+  for (const name of FACTOR_WEIGHT_NAMES) {
+    const theta = Math.min(0.95, Math.max(0.05, (weights[name] ?? 1) - 0.5));
+    out[name] = { alpha: theta * 20, beta: (1 - theta) * 20 };
+  }
+  return out;
+}
+
+async function readFactorBeta(
+  ctx: Ctx,
+  weights: Record<string, number>,
+): Promise<FactorBetaMap> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.appState)
+    .where(eq(schema.appState.key, FACTOR_BETA_KEY))
+    .limit(1);
+  const fallback = betaFromWeights(weights);
+  const raw = rows[0]?.value;
+  if (!raw) return fallback;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const out: FactorBetaMap = { ...fallback };
+      for (const name of FACTOR_WEIGHT_NAMES) {
+        const v = (parsed as Record<string, unknown>)[name] as
+          | { alpha?: unknown; beta?: unknown }
+          | undefined;
+        if (
+          v &&
+          typeof v.alpha === "number" &&
+          typeof v.beta === "number" &&
+          v.alpha > 0 &&
+          v.beta > 0
+        ) {
+          out[name] = { alpha: v.alpha, beta: v.beta };
+        }
+      }
+      return out;
+    }
+  } catch {
+    /* 存量损坏：按现权重先验读 */
+  }
+  return fallback;
+}
 const FACTOR_WEIGHT_NAMES = [
   "波动修正",
   "K 线形态（《日本蜡烛图技术》）",
@@ -1016,11 +1081,10 @@ async function serverFetchOnePrice(symbol: string): Promise<number | null> {
    客户端在同一轮渲染里同时写价与图标——价格出来图标就出来，价格
    拿不到（null）图标也不出，所有标的严格同一逻辑、同一时刻，不再
    有哪个标的比别人快。
-   判定口径与客户端 classifyCandleTrend 逐字一致（只吃已收盘 15 分
-   钟 K 线、最近 6 根、ATR 用同一批 K 线现算、步长门槛 0.15×ATR、
-   方向反转 ≥3 次判波动、净变化门槛 0.5×ATR 判上/下、其余横盘）；
-   防抖保持（连续 2 根新收盘 K 线才切换）仍在客户端按 lastCt 做，
-   服务端只回本次判定的 kind 与最新已收盘 K 线的收盘时刻 lastCt。
+   判定口径为贝叶斯 v1 HMM 状态后验（只吃已收盘 15 分钟 K 线，
+   观测/参数见 client/src/bayes.ts）；迟滞显示（带宽 0.15）仍在
+   客户端按 lastCt 做，服务端回 kind、四态后验 probs、当前拐点
+   后验过 τ 的方向 turn 与最新已收盘 K 线的收盘时刻 lastCt。
    取数分流同 serverFeedKind：HL 品种走 candleSnapshot；币安口径标的
    先走 fapi klines、本机被 451 封锁时改用 HL 主盘同名币种的
    candleSnapshot 兜底（与现价的兜底口径一致）。拉不到 / 已收盘 K
@@ -1030,9 +1094,11 @@ type ServerTrendKind = "up" | "down" | "flat" | "volatile";
 
 interface ServerCandle {
   ct: number;
+  o: number;
   h: number;
   l: number;
   c: number;
+  v: number | null;
 }
 
 async function serverFetchCandles(symbol: string): Promise<ServerCandle[]> {
@@ -1047,6 +1113,7 @@ async function serverFetchCandles(symbol: string): Promise<ServerCandle[]> {
           h?: unknown;
           l?: unknown;
           c?: unknown;
+          v?: unknown;
         }> | null
       >(
         "https://api.hyperliquid.xyz/info",
@@ -1058,7 +1125,7 @@ async function serverFetchCandles(symbol: string): Promise<ServerCandle[]> {
             req: {
               coin,
               interval: "15m",
-              startTime: now - 50 * 15 * 60000,
+              startTime: now - 140 * 15 * 60000,
               endTime: now,
             },
           }),
@@ -1069,9 +1136,13 @@ async function serverFetchCandles(symbol: string): Promise<ServerCandle[]> {
     if (!Array.isArray(rows)) return [];
     return rows.map((r) => ({
       ct: Number(r.T),
+      o: parseFloat(String(r.o ?? "")),
       h: parseFloat(String(r.h ?? "")),
       l: parseFloat(String(r.l ?? "")),
       c: parseFloat(String(r.c ?? "")),
+      v: Number.isFinite(parseFloat(String(r.v ?? "")))
+        ? parseFloat(String(r.v ?? ""))
+        : null,
     }));
   };
   if (f.type === "hl") return await hlCandles(f.coin);
@@ -1080,16 +1151,18 @@ async function serverFetchCandles(symbol: string): Promise<ServerCandle[]> {
       serverFetchJson<unknown[][]>(
         "https://fapi.binance.com/fapi/v1/klines?symbol=" +
           encodeURIComponent(f.symbol) +
-          "&interval=15m&limit=50",
+          "&interval=15m&limit=140",
         {},
         4000,
       ),
     );
     return rows.map((r) => ({
       ct: Number(r[6]),
+      o: Number(r[1]),
       h: Number(r[2]),
       l: Number(r[3]),
       c: Number(r[4]),
+      v: Number.isFinite(Number(r[5])) ? Number(r[5]) : null,
     }));
   } catch {
     /* fapi 在本机被地域封锁（451）：与现价同一兜底——这些标的本身
@@ -1098,55 +1171,70 @@ async function serverFetchCandles(symbol: string): Promise<ServerCandle[]> {
   }
 }
 
-/* 与客户端 classifyCandleTrend 逐字同口径的服务端趋势判定。 */
-function serverClassifyTrend(
-  candles: ServerCandle[],
-): { kind: ServerTrendKind | null; lastCt: number | null } {
+/* 贝叶斯 v1 状态判定（2026-12-12 用户令）：HMM 状态后验递推取代旧的
+   无记忆分类（最近 6 根净变化 + 反转计数，图标变得太频繁）。观测、
+   转移/发射参数与离线校准同口径（见 client/src/bayes.ts）：状态序
+   [涨, 跌, 横盘, 波动]，服务端回四态后验 probs 与 MAP kind，客户端
+   按迟滞带宽 0.15 决定是否切换显示（新状态须领先当前显示 ≥0.15）。
+   同时按与监控触发同口径构造双向拐点后验：任一方向后验 ≥ τ=0.62
+   时 turn 给出该方向，客户端价格旁显示 V/倒V 图标（与监控同一份
+   信念，不再拿最近一条历史判定冒充当前状态）；两边都过线取后验
+   高者。已收盘 K 线不足 52 根（HMM 观测需 49 根 ATR 窗口）时
+   kind/probs/turn 全 null，客户端保留上次图标、下轮重试。 */
+const TREND_KINDS: ServerTrendKind[] = ["up", "down", "flat", "volatile"];
+
+function serverClassifyTrend(candles: ServerCandle[]): {
+  kind: ServerTrendKind | null;
+  lastCt: number | null;
+  probs: number[] | null;
+  turn: "rebound" | "resistance_reject" | null;
+  turnPosterior: number | null;
+} {
   const now = Date.now();
-  const closed = candles
-    .filter((r) => r.ct < now && r.c > 0 && r.h >= r.l && r.l > 0)
-    .slice(-48);
+  const closed = candles.filter(
+    (r) => r.ct < now && r.c > 0 && r.o > 0 && r.h >= r.l && r.l > 0,
+  );
   const lastClosed = closed[closed.length - 1];
   const lastCt = lastClosed ? lastClosed.ct : null;
-  const rows = closed.slice(-6);
-  if (rows.length < 3) return { kind: null, lastCt };
-  const first = rows[0];
-  const last = rows[rows.length - 1];
-  if (first === undefined || last === undefined) return { kind: null, lastCt };
-  let atr: number | null = null;
-  if (closed.length) {
-    const v = closed.reduce((a, r) => a + (r.h - r.l), 0) / closed.length;
-    atr = v > 0 ? v : null;
+  const empty = { kind: null, lastCt, probs: null, turn: null, turnPosterior: null };
+  if (closed.length < 52 || !lastClosed) return empty;
+  const bc: BayesCandle[] = closed.map((r) => ({
+    o: r.o,
+    h: r.h,
+    l: r.l,
+    c: r.c,
+    v: r.v,
+  }));
+  const probs = hmmStatePosterior(bc);
+  if (!probs) return empty;
+  let top = 0;
+  for (let k = 1; k < 4; k++) if ((probs[k] as number) > (probs[top] as number)) top = k;
+  const tp = turnPosteriors(bc, lastClosed.c);
+  let turn: "rebound" | "resistance_reject" | null = null;
+  let turnPosterior: number | null = null;
+  const reb = tp.rebound ?? -1;
+  const rej = tp.reject ?? -1;
+  if (reb >= BAYES_TAU && reb >= rej) {
+    turn = "rebound";
+    turnPosterior = tp.rebound;
+  } else if (rej >= BAYES_TAU) {
+    turn = "resistance_reject";
+    turnPosterior = tp.reject;
   }
-  const atrAbs = atr ?? Math.abs(last.c) * 0.01;
-  if (!(atrAbs > 0)) return { kind: null, lastCt };
-  const stepMin = atrAbs * 0.15;
-  let reversals = 0;
-  let prevSign = 0;
-  for (let i = 1; i < rows.length; i++) {
-    const prev = rows[i - 1];
-    const cur = rows[i];
-    if (prev === undefined || cur === undefined) continue;
-    const d = cur.c - prev.c;
-    if (Math.abs(d) <= stepMin) continue;
-    const s = d > 0 ? 1 : -1;
-    if (prevSign !== 0 && s !== prevSign) reversals++;
-    prevSign = s;
-  }
-  if (reversals >= 3) return { kind: "volatile", lastCt };
-  const net = last.c - first.c;
-  if (net > atrAbs * 0.5) return { kind: "up", lastCt };
-  if (net < -atrAbs * 0.5) return { kind: "down", lastCt };
-  return { kind: "flat", lastCt };
+  return { kind: TREND_KINDS[top] as ServerTrendKind, lastCt, probs, turn, turnPosterior };
 }
 
-async function serverFetchOneTrend(
-  symbol: string,
-): Promise<{ kind: ServerTrendKind | null; lastCt: number | null }> {
+async function serverFetchOneTrend(symbol: string): Promise<{
+  kind: ServerTrendKind | null;
+  lastCt: number | null;
+  probs: number[] | null;
+  turn: "rebound" | "resistance_reject" | null;
+  turnPosterior: number | null;
+}> {
   try {
     return serverClassifyTrend(await serverFetchCandles(symbol));
   } catch {
-    return { kind: null, lastCt: null };
+    return { kind: null, lastCt: null, probs: null, turn: null, turnPosterior: null };
   }
 }
 
@@ -1157,6 +1245,11 @@ const livePricesResponse = z.object({
     z.object({
       kind: z.enum(["up", "down", "flat", "volatile"]).nullable(),
       lastCt: z.number().nullable(),
+      // 贝叶斯 v1：HMM 四态后验 [涨, 跌, 横盘, 波动]，客户端迟滞显示；
+      // turn = 当前拐点后验过 τ 的方向（V/倒V 图标），turnPosterior 为其后验。
+      probs: z.array(z.number()).nullable(),
+      turn: z.enum(["rebound", "resistance_reject"]).nullable(),
+      turnPosterior: z.number().nullable(),
     }),
   ),
 });
@@ -1498,6 +1591,12 @@ export const Actions = {
       // 的权重；从未写过时全为 1.0）：页面手动分析据此给引擎传权重，
       // 权重全 1.0 时分析结果与未校准时逐值一致。
       factorWeights: z.record(z.string(), z.number()),
+      // 贝叶斯 v1：引擎版本标注 + 因子 Beta 后验（完整 9 键 α/β）。
+      engineVersion: z.string(),
+      factorBeta: z.record(
+        z.string(),
+        z.object({ alpha: z.number(), beta: z.number() }),
+      ),
     }),
     privileged: [
       contracts.readFusionMonitors,
@@ -1518,6 +1617,8 @@ export const Actions = {
       movedCheckIds: string[];
       eventsMarkdown: string | null;
       factorWeights: Record<string, number>;
+      engineVersion: string;
+      factorBeta: FactorBetaMap;
     }> => {
       const db = ctx.db<typeof schema>();
       const rows = await db
@@ -1762,6 +1863,7 @@ export const Actions = {
           notified: c.notified === null ? null : c.notified === 1,
           rrValue: c.rrValue,
           rrTier: c.rrTier,
+          engineVersion: c.engineVersion,
           createdAt: c.createdAt,
         })),
         watches: watchOut,
@@ -1779,6 +1881,8 @@ export const Actions = {
         ),
         eventsMarkdown,
         factorWeights: await readFactorWeights(ctx),
+        engineVersion: ENGINE_VERSION,
+        factorBeta: await readFactorBeta(ctx, await readFactorWeights(ctx)),
       };
     },
   }),
@@ -1892,18 +1996,39 @@ export const Actions = {
       "写入概率因子的回测校准权重（每周回测任务在算出新权重后调用）：入参 weights 是 { 因子名: 权重 } 的部分映射——只认 9 个有权重的因子名（波动修正、K 线形态（《日本蜡烛图技术》）、信号监控拐点、事件日历（🔴 事件）、雷达后验、雷达关键位、言论监控、Polymarket 赔率、盘口流动性；基础概率不设权重），未知键与非有限数丢弃，数值钳制到 [0.25, 2.0]；没给的键沿用现权重，合并成完整 9 键后 upsert 到 app_state 的 factor_weights，并向 factor_weights_audit 追加一条审计记录（{ ts, runId, reason, old, new }，最多保留最近 52 条）。同一份完整权重 JSON 再经特权契约写到 hidden_files/fusion-ronghe/factor_weights.json 供自动分析运行器读；文件写失败不回滚数据库写入，但返回 fileSynced=false 让调用方知道运行器暂时还读不到新权重（页面手动分析走 getState 的 factorWeights、不受影响）。返回合并后的完整权重与 fileSynced。",
     request: z.object({
       weights: z.record(z.string(), z.number()),
+      // 贝叶斯 v1：因子 Beta 后验更新（每周回测批量后验 + OOS 硬门后
+      // 调用）。给了某因子的 α/β 时，该因子权重按后验均值映射
+      // w = 0.5 + α/(α+β) 生效（覆盖 weights 里同名值），α/β 存进
+      // app_state 的 factor_beta；没给的因子沿用现有后验。
+      factorBeta: z
+        .record(
+          z.string(),
+          z.object({
+            alpha: z.number().positive().max(100000),
+            beta: z.number().positive().max(100000),
+          }),
+        )
+        .optional(),
       reason: z.string().max(500).optional(),
       runId: z.string().max(80).optional(),
     }),
     response: z.object({
       weights: z.record(z.string(), z.number()),
+      factorBeta: z.record(
+        z.string(),
+        z.object({ alpha: z.number(), beta: z.number() }),
+      ),
       fileSynced: z.boolean(),
     }),
     privileged: [contracts.writeFusionFactorWeights],
     handler: async (
       ctx,
       args,
-    ): Promise<{ weights: Record<string, number>; fileSynced: boolean }> => {
+    ): Promise<{
+      weights: Record<string, number>;
+      factorBeta: FactorBetaMap;
+      fileSynced: boolean;
+    }> => {
       const db = ctx.db<typeof schema>();
       const old = await readFactorWeights(ctx);
       const merged: Record<string, number> = { ...old };
@@ -1913,6 +2038,34 @@ export const Actions = {
           merged[name] = Math.min(2.0, Math.max(0.25, v));
         }
       }
+      // 贝叶斯 v1 Beta 后验：合并 α/β，给了后验的因子权重由后验均值
+      // 映射；只给了权重的因子，后验按先验强度 20 与新权重对齐重算，
+      // 保证 factor_beta 与 factor_weights 永远同源不打架。
+      const oldBeta = await readFactorBeta(ctx, old);
+      const mergedBeta: FactorBetaMap = { ...oldBeta };
+      for (const name of FACTOR_WEIGHT_NAMES) {
+        const b = args.factorBeta?.[name];
+        if (b && b.alpha > 0 && b.beta > 0) {
+          mergedBeta[name] = { alpha: b.alpha, beta: b.beta };
+          merged[name] = Math.min(
+            2.0,
+            Math.max(0.25, 0.5 + b.alpha / (b.alpha + b.beta)),
+          );
+        } else if (args.weights[name] !== undefined) {
+          mergedBeta[name] = betaFromWeights(merged)[name] as {
+            alpha: number;
+            beta: number;
+          };
+        }
+      }
+      const betaJson = JSON.stringify(mergedBeta);
+      await db
+        .insert(schema.appState)
+        .values({ key: FACTOR_BETA_KEY, value: betaJson })
+        .onConflictDoUpdate({
+          target: schema.appState.key,
+          set: { value: betaJson },
+        });
       const json = JSON.stringify(merged);
       await db
         .insert(schema.appState)
@@ -1963,7 +2116,7 @@ export const Actions = {
         fileSynced = false;
       }
       ctx.invalidateQueries();
-      return { weights: merged, fileSynced };
+      return { weights: merged, factorBeta: mergedBeta, fileSynced };
     },
   }),
 
@@ -2014,6 +2167,7 @@ export const Actions = {
           notified: c.notified === null ? null : c.notified === 1,
           rrValue: c.rrValue,
           rrTier: c.rrTier,
+          engineVersion: c.engineVersion,
           createdAt: c.createdAt,
         })),
       };
@@ -2053,6 +2207,12 @@ export const Actions = {
       notified: z.boolean().optional(),
       rrValue: z.number().min(0).nullable().optional(),
       rrTier: z.enum(["strict", "standard", "loose"]).nullable().optional(),
+      // 引擎版本（贝叶斯 v1）：取触发 payload 的 engine_version；
+      // 不传时服务端按当前引擎「贝叶斯 v1」记（历史记录为 null）。
+      engineVersion: z.string().min(1).max(40).nullable().optional(),
+      // 触发时拐点后验（贝叶斯 v1，payload 的 posterior）：只作留档
+      // 证据拼进 note 由核查员负责，此处不单独存列。
+      posterior: z.number().min(0).max(1).nullable().optional(),
     }),
     response: recordResponse,
     handler: async (ctx, args): Promise<z.infer<typeof recordResponse>> => {
@@ -2184,6 +2344,7 @@ export const Actions = {
         notified: args.notified === undefined ? null : args.notified ? 1 : 0,
         rrValue: args.rrValue ?? null,
         rrTier: args.rrTier ?? null,
+        engineVersion: args.engineVersion ?? ENGINE_VERSION,
         createdAt: now,
       });
       ctx.invalidateQueries();
@@ -2274,7 +2435,7 @@ export const Actions = {
   }),
   fetchLivePrices: defineAction({
     description:
-      "服务端代拉一批标的的实时现价与趋势判定（供监控卡 / 盯盘卡每 30 秒刷新：手机浏览器直连 Hyperliquid 在大陆电信网络下不通，改走服务端）。入参 symbols 为要现价的标的数组、trendSymbols 为要趋势判定的标的数组（规范名，如 xyz:SPCX、BTC），逐标的按客户端 feedKind 同口径分流并行取数：现价 HL 品种调 Hyperliquid info l2Book 取最优买/卖中间价（单边只有一侧用那一侧），币安品种调 fapi ticker（本机被封锁时 HL 主盘同名币种兜底）；趋势按已收盘 15 分钟 K 线动量判定（与客户端 classifyCandleTrend 同口径），回 kind 与最新已收盘 K 线收盘时刻 lastCt。单次 4 秒超时、失败退避重试 3 次（4xx 不重试）。价格与趋势装进同一个响应返回，客户端同一轮同时落价与图标——拿不到的标的价格为 null（调用方如实显示「—」、图标也不显示），趋势拉不到时 kind 为 null（调用方保留上次图标、下轮重试），绝不回退布防价或编造。",
+      "服务端代拉一批标的的实时现价与趋势判定（供监控卡 / 盯盘卡每 30 秒刷新：手机浏览器直连 Hyperliquid 在大陆电信网络下不通，改走服务端）。入参 symbols 为要现价的标的数组、trendSymbols 为要趋势判定的标的数组（规范名，如 xyz:SPCX、BTC），逐标的按客户端 feedKind 同口径分流并行取数：现价 HL 品种调 Hyperliquid info l2Book 取最优买/卖中间价（单边只有一侧用那一侧），币安品种调 fapi ticker（本机被封锁时 HL 主盘同名币种兜底）；趋势按贝叶斯 v1 HMM 状态后验判定（已收盘 15 分钟 K 线），回 kind、四态后验 probs、拐点后验过 τ 的方向 turn/turnPosterior 与最新已收盘 K 线收盘时刻 lastCt。单次 4 秒超时、失败退避重试 3 次（4xx 不重试）。价格与趋势装进同一个响应返回，客户端同一轮同时落价与图标——拿不到的标的价格为 null（调用方如实显示「—」、图标也不显示），趋势拉不到时 kind 为 null（调用方保留上次图标、下轮重试），绝不回退布防价或编造。",
     request: z.object({
       symbols: z.array(z.string().min(1).max(40)).max(50),
       trendSymbols: z.array(z.string().min(1).max(40)).max(50).optional(),
@@ -2303,7 +2464,13 @@ export const Actions = {
       for (const [sym, p] of entries) prices[sym] = p;
       const trends: Record<
         string,
-        { kind: ServerTrendKind | null; lastCt: number | null }
+        {
+          kind: ServerTrendKind | null;
+          lastCt: number | null;
+          probs: number[] | null;
+          turn: "rebound" | "resistance_reject" | null;
+          turnPosterior: number | null;
+        }
       > = {};
       for (const [sym, t] of trendEntries) trends[sym] = t;
       return { prices, trends };

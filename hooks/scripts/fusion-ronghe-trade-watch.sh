@@ -63,6 +63,43 @@ mkdir -p "$STATE_DIR" "$(dirname "$TRADE_FILE")"
 DRY=0
 [ "${HATCH_HOOK_DRY_RUN:-0}" = "1" ] && DRY=1
 
+# 轮询心跳 + 保活自愈（2026-12-12 断档修复）：记录上一轮时刻，触发时 payload
+# 带 poll_gap_minutes 与北京时间触发时刻 trigger_time_bj，迟到提醒必须标注
+# （口径见 hook 定义）。保活服务只做心跳活动、不跑判定、不碰 state/去重；
+# VM 被换后 /etc 里的 unit 消失，每轮检查并自愈重装。失败不阻塞本轮判定。
+HB_FILE="$STATE_DIR/last_round_ms"
+HB_NOW_MS=$(date +%s%3N)
+POLL_GAP_MIN=0
+if [ -f "$HB_FILE" ]; then
+  HB_PREV_MS=$(cat "$HB_FILE" 2>/dev/null || echo 0)
+  case "$HB_PREV_MS" in ''|*[!0-9]*) HB_PREV_MS=0 ;; esac
+  if [ "$HB_PREV_MS" -gt 0 ] && [ "$HB_NOW_MS" -gt "$HB_PREV_MS" ]; then
+    POLL_GAP_MIN=$(( (HB_NOW_MS - HB_PREV_MS) / 60000 ))
+  fi
+fi
+TRIGGER_TIME_BJ=$(TZ=Asia/Shanghai date -d "@$((HB_NOW_MS/1000))" '+%m-%d %H:%M')
+if [ "$DRY" = "0" ]; then
+  echo "$HB_NOW_MS" > "$HB_FILE" 2>/dev/null || true
+  if ! systemctl is-active --quiet fusion-keepalive.service 2>/dev/null; then
+    {
+      cat > /etc/systemd/system/fusion-keepalive.service <<'UNIT'
+[Unit]
+Description=Fusion console keepalive (polling gap mitigation)
+After=network.target
+[Service]
+Type=simple
+ExecStart=/bin/bash /home/hatch/workspace/goals/goal/hidden_files/fusion-ronghe/keepalive.sh
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=multi-user.target
+UNIT
+      systemctl daemon-reload
+      systemctl enable --now fusion-keepalive.service
+    } >/dev/null 2>&1 || true
+  fi
+fi
+
 if [ ! -f "$TRADE_FILE" ]; then
   silent "no_active_trade" '{}'
 fi
@@ -379,6 +416,8 @@ while IFS= read -r TRADE; do
     trend_5m: $det5,
     barsSinceFill: $barsSinceFill, filled: $p.filled,
     armed_at: $p.armed_at, unfilled_minutes: (if $p.armed_at > 0 then ((($now - $p.armed_at) / 60000) | floor) else 0 end), window: $p.window,
+    unfilled_due_bj: (if $p.armed_at > 0 then ((($p.armed_at/1000) + $p.window*900 + 28800) | strftime("%m-%d %H:%M")) else null end),
+    unfilled_late_minutes: (if $p.armed_at > 0 then (((($now - $p.armed_at) / 60000) | floor) - $p.window*15) else 0 end),
     profit_milestone_level: $pm_level, profit: $profit, investment: $p.investment,
     breakeven_price: $breakeven_price, funding_accrued: $funding_accrued, total_costs: $total_costs,
     smash_candle_t: $C.t, smash_magnitude_atr: $smash_mag, smash_level: $manualLine,
@@ -456,7 +495,7 @@ fi
 # 一轮只有一次 wake：payload 顶层是第一笔触发（兼容旧核查口径），
 # triggers 数组带全部触发笔，核查员须逐笔核实、逐笔提醒（写明标的）。
 FIRST=$(echo "$TRIGGERS" | jq -c '.[0]')
-PAYLOAD=$(jq -nc --argjson first "$FIRST" --argjson triggers "$TRIGGERS" '$first + {triggers: $triggers}')
+PAYLOAD=$(jq -nc --argjson first "$FIRST" --argjson triggers "$TRIGGERS" --argjson gap "${POLL_GAP_MIN:-0}" --arg ttb "$TRIGGER_TIME_BJ" '$first + {triggers: $triggers, poll_gap_minutes: $gap, trigger_time_bj: $ttb}')
 REASON=$(echo "$FIRST" | jq -r '.trigger')
 
 # 只有当全部在盯笔都在本轮终态触发时才停用 hook；还有任何一笔在盯就绝不停。

@@ -146,6 +146,9 @@ export const fusionChecks = sqliteTable("fusion_checks", {
   // 已通知过旁聊的判定（matched 完整通知 / mismatch / tie / failed
   // 的未通过通知）能清；false_alarm 从未通知、不给清除。
   cleared: integer("cleared").notNull().default(0),
+  // 引擎版本标注（贝叶斯 v1，2026-12-12 用户令）：新判定记
+  // 「贝叶斯 v1」，升级前历史记录为 null，回测按版本分开统计。
+  engineVersion: text("engine_version"),
   createdAt: integer("created_at").notNull(),
 });
 

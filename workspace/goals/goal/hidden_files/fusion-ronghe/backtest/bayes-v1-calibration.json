@@ -1,0 +1,468 @@
+{
+  "engine_version": "贝叶斯 v1",
+  "per_symbol": {
+    "BTC": {
+      "candles": 4321,
+      "span_days": 45.0,
+      "snapshots": 4743,
+      "episodes": 2438
+    },
+    "XYZ:SPCX": {
+      "candles": 4321,
+      "span_days": 45.0,
+      "snapshots": 4887,
+      "episodes": 2471
+    },
+    "XYZ:META": {
+      "candles": 4321,
+      "span_days": 45.0,
+      "snapshots": 4928,
+      "episodes": 2722
+    },
+    "XYZ:TSLA": {
+      "candles": 4321,
+      "span_days": 45.0,
+      "snapshots": 4808,
+      "episodes": 2620
+    },
+    "XYZ:SOXL": {
+      "candles": 4321,
+      "span_days": 45.0,
+      "snapshots": 5173,
+      "episodes": 2818
+    },
+    "XYZ:SP500": {
+      "candles": 4321,
+      "span_days": 45.0,
+      "snapshots": 5060,
+      "episodes": 2765
+    }
+  },
+  "snapshots": 29599,
+  "episodes": 15834,
+  "train": 17755,
+  "test": 11844,
+  "pi_train": 0.42349065104753325,
+  "pi_full": 0.4289695945945946,
+  "platt_train": [
+    0.8578581057639143,
+    -0.04477999553166876
+  ],
+  "platt_full": [
+    0.8500707370172188,
+    -0.04402460336374525
+  ],
+  "old_oos": {
+    "triggers": 183,
+    "per_symbol_day": 1.6944444444444444,
+    "hit_rate": 0.6229508196721312,
+    "hits": 114
+  },
+  "tau_table_oos": [
+    {
+      "tau": 0.3,
+      "triggers": 5389,
+      "per_symbol_day": 49.89814814814815,
+      "hit_rate": 0.4099090740397105,
+      "hits": 2209
+    },
+    {
+      "tau": 0.32,
+      "triggers": 4257,
+      "per_symbol_day": 39.416666666666664,
+      "hit_rate": 0.46770025839793283,
+      "hits": 1991
+    },
+    {
+      "tau": 0.34,
+      "triggers": 3993,
+      "per_symbol_day": 36.97222222222222,
+      "hit_rate": 0.4818432256448785,
+      "hits": 1924
+    },
+    {
+      "tau": 0.36,
+      "triggers": 3676,
+      "per_symbol_day": 34.03703703703704,
+      "hit_rate": 0.49809575625680086,
+      "hits": 1831
+    },
+    {
+      "tau": 0.38,
+      "triggers": 3396,
+      "per_symbol_day": 31.444444444444443,
+      "hit_rate": 0.515017667844523,
+      "hits": 1749
+    },
+    {
+      "tau": 0.4,
+      "triggers": 3156,
+      "per_symbol_day": 29.222222222222225,
+      "hit_rate": 0.523447401774398,
+      "hits": 1652
+    },
+    {
+      "tau": 0.42,
+      "triggers": 2827,
+      "per_symbol_day": 26.175925925925924,
+      "hit_rate": 0.5366112486735055,
+      "hits": 1517
+    },
+    {
+      "tau": 0.44,
+      "triggers": 2542,
+      "per_symbol_day": 23.537037037037038,
+      "hit_rate": 0.5476003147128246,
+      "hits": 1392
+    },
+    {
+      "tau": 0.46,
+      "triggers": 2211,
+      "per_symbol_day": 20.47222222222222,
+      "hit_rate": 0.5522388059701493,
+      "hits": 1221
+    },
+    {
+      "tau": 0.48,
+      "triggers": 1876,
+      "per_symbol_day": 17.37037037037037,
+      "hit_rate": 0.5591684434968017,
+      "hits": 1049
+    },
+    {
+      "tau": 0.5,
+      "triggers": 1505,
+      "per_symbol_day": 13.935185185185185,
+      "hit_rate": 0.5561461794019934,
+      "hits": 837
+    },
+    {
+      "tau": 0.52,
+      "triggers": 1276,
+      "per_symbol_day": 11.814814814814815,
+      "hit_rate": 0.5815047021943573,
+      "hits": 742
+    },
+    {
+      "tau": 0.54,
+      "triggers": 1057,
+      "per_symbol_day": 9.787037037037036,
+      "hit_rate": 0.6035950804162725,
+      "hits": 638
+    },
+    {
+      "tau": 0.56,
+      "triggers": 751,
+      "per_symbol_day": 6.953703703703703,
+      "hit_rate": 0.6045272969374168,
+      "hits": 454
+    },
+    {
+      "tau": 0.58,
+      "triggers": 554,
+      "per_symbol_day": 5.12962962962963,
+      "hit_rate": 0.6155234657039711,
+      "hits": 341
+    },
+    {
+      "tau": 0.6,
+      "triggers": 315,
+      "per_symbol_day": 2.9166666666666665,
+      "hit_rate": 0.6412698412698413,
+      "hits": 202
+    },
+    {
+      "tau": 0.62,
+      "triggers": 146,
+      "per_symbol_day": 1.3518518518518519,
+      "hit_rate": 0.6712328767123288,
+      "hits": 98
+    },
+    {
+      "tau": 0.64,
+      "triggers": 41,
+      "per_symbol_day": 0.3796296296296296,
+      "hit_rate": 0.7560975609756098,
+      "hits": 31
+    },
+    {
+      "tau": 0.66,
+      "triggers": 13,
+      "per_symbol_day": 0.12037037037037036,
+      "hit_rate": 0.6923076923076923,
+      "hits": 9
+    },
+    {
+      "tau": 0.68,
+      "triggers": 4,
+      "per_symbol_day": 0.037037037037037035,
+      "hit_rate": 0.75,
+      "hits": 3
+    },
+    {
+      "tau": 0.7,
+      "triggers": 0,
+      "per_symbol_day": 0.0,
+      "hit_rate": null,
+      "hits": 0
+    },
+    {
+      "tau": 0.72,
+      "triggers": 0,
+      "per_symbol_day": 0.0,
+      "hit_rate": null,
+      "hits": 0
+    },
+    {
+      "tau": 0.74,
+      "triggers": 0,
+      "per_symbol_day": 0.0,
+      "hit_rate": null,
+      "hits": 0
+    },
+    {
+      "tau": 0.76,
+      "triggers": 0,
+      "per_symbol_day": 0.0,
+      "hit_rate": null,
+      "hits": 0
+    },
+    {
+      "tau": 0.78,
+      "triggers": 0,
+      "per_symbol_day": 0.0,
+      "hit_rate": null,
+      "hits": 0
+    },
+    {
+      "tau": 0.8,
+      "triggers": 0,
+      "per_symbol_day": 0.0,
+      "hit_rate": null,
+      "hits": 0
+    },
+    {
+      "tau": 0.82,
+      "triggers": 0,
+      "per_symbol_day": 0.0,
+      "hit_rate": null,
+      "hits": 0
+    },
+    {
+      "tau": 0.84,
+      "triggers": 0,
+      "per_symbol_day": 0.0,
+      "hit_rate": null,
+      "hits": 0
+    },
+    {
+      "tau": 0.86,
+      "triggers": 0,
+      "per_symbol_day": 0.0,
+      "hit_rate": null,
+      "hits": 0
+    },
+    {
+      "tau": 0.88,
+      "triggers": 0,
+      "per_symbol_day": 0.0,
+      "hit_rate": null,
+      "hits": 0
+    },
+    {
+      "tau": 0.9,
+      "triggers": 0,
+      "per_symbol_day": 0.0,
+      "hit_rate": null,
+      "hits": 0
+    },
+    {
+      "tau": 0.92,
+      "triggers": 0,
+      "per_symbol_day": 0.0,
+      "hit_rate": null,
+      "hits": 0
+    },
+    {
+      "tau": 0.94,
+      "triggers": 0,
+      "per_symbol_day": 0.0,
+      "hit_rate": null,
+      "hits": 0
+    },
+    {
+      "tau": 0.96,
+      "triggers": 0,
+      "per_symbol_day": 0.0,
+      "hit_rate": null,
+      "hits": 0
+    },
+    {
+      "tau": 0.98,
+      "triggers": 0,
+      "per_symbol_day": 0.0,
+      "hit_rate": null,
+      "hits": 0
+    }
+  ],
+  "tau": 0.62,
+  "tau_note": "OOS 上满足频率≤旧且命中≥旧的最小 τ",
+  "calibration_oos": [
+    {
+      "bin": "0.2-0.3",
+      "n": 1423,
+      "pred_mid": 0.25,
+      "actual": 0.292
+    },
+    {
+      "bin": "0.3-0.4",
+      "n": 3413,
+      "pred_mid": 0.35,
+      "actual": 0.325
+    },
+    {
+      "bin": "0.4-0.5",
+      "n": 4121,
+      "pred_mid": 0.45,
+      "actual": 0.494
+    },
+    {
+      "bin": "0.5-0.6",
+      "n": 2541,
+      "pred_mid": 0.55,
+      "actual": 0.548
+    },
+    {
+      "bin": "0.6-0.7",
+      "n": 346,
+      "pred_mid": 0.65,
+      "actual": 0.645
+    }
+  ],
+  "old_full": {
+    "triggers": 463,
+    "per_symbol_day": 1.714814814814815,
+    "hit_rate": 0.6025917926565875,
+    "hits": 279
+  },
+  "new_full": {
+    "triggers": 680,
+    "per_symbol_day": 2.5185185185185186,
+    "hit_rate": 0.6132352941176471,
+    "hits": 417
+  },
+  "icon": {
+    "labels": [
+      "涨",
+      "跌",
+      "横盘",
+      "波动"
+    ],
+    "transition_diag": [
+      0.809,
+      0.805,
+      0.909,
+      0.902
+    ],
+    "old_switches_per_symbol_day": 31.66,
+    "band_rows": [
+      {
+        "band": 0.0,
+        "switches_per_symbol_day": 16.71
+      },
+      {
+        "band": 0.05,
+        "switches_per_symbol_day": 16.27
+      },
+      {
+        "band": 0.1,
+        "switches_per_symbol_day": 15.93
+      },
+      {
+        "band": 0.15,
+        "switches_per_symbol_day": 15.64
+      },
+      {
+        "band": 0.2,
+        "switches_per_symbol_day": 15.34
+      },
+      {
+        "band": 0.3,
+        "switches_per_symbol_day": 14.84
+      },
+      {
+        "band": 0.4,
+        "switches_per_symbol_day": 14.36
+      }
+    ],
+    "band": 0.15
+  },
+  "delta": {
+    "n": 39,
+    "delta": 0.47503772366074876,
+    "post_sd": 0.29138141078403734,
+    "brier_raw": 0.15672520595457357,
+    "brier_cal_in": 0.13104898136512383,
+    "brier_oos_raw": 0.19587256010077586,
+    "brier_oos_cal": 0.17643257875412446,
+    "mean_pred": 0.32118023123438183,
+    "mean_y": 0.46153846153846156,
+    "source": "weekly-2026-12-06 per_check resolved（exportChecks 全量未取，δ 待下轮周回测用全量刷新）"
+  },
+  "factor_beta_priors": {
+    "K 线形态（《日本蜡烛图技术》）": {
+      "weight": 1,
+      "theta0": 0.5,
+      "alpha": 10.0,
+      "beta": 10.0
+    },
+    "Polymarket 赔率": {
+      "weight": 0.9,
+      "theta0": 0.4,
+      "alpha": 8.0,
+      "beta": 12.0
+    },
+    "事件日历（🔴 事件）": {
+      "weight": 1.065,
+      "theta0": 0.565,
+      "alpha": 11.3,
+      "beta": 8.7
+    },
+    "信号监控拐点": {
+      "weight": 0.9,
+      "theta0": 0.4,
+      "alpha": 8.0,
+      "beta": 12.0
+    },
+    "波动修正": {
+      "weight": 1,
+      "theta0": 0.5,
+      "alpha": 10.0,
+      "beta": 10.0
+    },
+    "盘口流动性": {
+      "weight": 0.9,
+      "theta0": 0.4,
+      "alpha": 8.0,
+      "beta": 12.0
+    },
+    "言论监控": {
+      "weight": 1.1,
+      "theta0": 0.6,
+      "alpha": 12.0,
+      "beta": 8.0
+    },
+    "雷达关键位": {
+      "weight": 1.1,
+      "theta0": 0.6,
+      "alpha": 12.0,
+      "beta": 8.0
+    },
+    "雷达后验": {
+      "weight": 1.1,
+      "theta0": 0.6,
+      "alpha": 12.0,
+      "beta": 8.0
+    }
+  }
+}

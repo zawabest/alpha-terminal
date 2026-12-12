@@ -1,10 +1,9 @@
-# 规范模板（统一库）：EVT 事件日历信息图生成器。来源：hidden_files/events/2026-12-08/gen_infographic.py（最新版）。
-# 用法：每轮复制本文件到本轮归档目录 hidden_files/events/<YYYY-MM-DD>/gen_infographic.py，替换数据/日期与 BASE/OUT 路径为本轮后运行；
-# 不要从上一轮目录复制。模板本身有改动时，同步更新本文件并提交。
+# 规范模板（统一库）：事件日历信息图生成器（2026-12-12 用户选定谷歌 Material 3 Expressive，
+# 旧 v10 纯黑+玻璃罩作废；与市场雷达 gen_v11.py 同一套 M3 tonal 色板）。
+# 用法：每轮复制本文件到本轮归档目录 hidden_files/events/<YYYY-MM-DD>/gen_infographic.py，
+# 替换数据/日期与 BASE/OUT 路径为本轮后运行；不要从上一轮目录复制。
+# 模板本身有改动时，同步更新本文件并提交。
 #!/usr/bin/env python3
-# 规范模板（统一库）：EVT 事件日历信息图生成器。来源：hidden_files/events/2026-12-04/gen_infographic.py（最新版）。
-# 用法：每轮复制本文件到本轮归档目录 hidden_files/events/<YYYY-MM-DD>/gen_infographic.py，替换数据/日期与 BASE/OUT 路径为本轮后运行；
-# 不要从上一轮目录复制。模板本身有改动时，同步更新本文件并提交。
 """EVT infographic generator - 2026-11-07 v2 red-only edition.
 Reads events.md table rows (RED ONLY since 2026-11-06 user decision).
 yellow rows dropped from the table, full 26-row version archived as
@@ -31,15 +30,19 @@ full rolling log stays in events.md only.
 2026-11-11 user decision: group header leads with the WEEKDAY,
 emphasized (larger bold), then the date (e.g. '周二 11-10'), so the
 weekday is what the eye catches first.
+Visual (2026-12-12): Google Material 3 Expressive dark, same tonal palette
+as radar gen_v11.py - surface #141216, surfaceContainer bands, 28px card
+corners per day group, tonal pill chips for module tags, published rows in
+green tonal tint, no glass overlay / glow / gold badge / blue background.
 """
 import re
 from collections import OrderedDict
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageChops
+from PIL import Image, ImageDraw, ImageFont
 
-BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-11')
+BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-12')
 SRC = BASE / 'events.md'
-OUT_V = BASE / 'infographic_20261211_v11.png'
+OUT_V = BASE / 'infographic_20261212_v12.png'
 OUT_C = BASE / 'infographic.png'
 REG = '/home/hatch/.fonts/static/NotoSansSC-Regular.otf'
 BOLD = '/home/hatch/.fonts/static/NotoSansSC-Bold.otf'
@@ -50,63 +53,37 @@ CW = W - MARGIN * 2
 def font(size, bold=False):
     return ImageFont.truetype(BOLD if bold else REG, size)
 
-# v10 纯黑背景（2026-12-10 用户定版：用户不喜欢蓝底）：背景定为纯黑 #000000，
-# 不做渐变、不留任何蓝色 tint；左上冷蓝光晕已去掉，右下暖金光晕保留；
-# 色带用白色渐变罩 + 顶部内高光；语义色按 settled tokens。
-# PIL 注意：paste(…, mask) 会忽略图块自身的 alpha，玻璃罩必须用
-# putalpha + alpha_composite；半透明描边/高光须画在透明 overlay 层上再合成。
-BG_TOP = (0, 0, 0); BG_BOT = (0, 0, 0)  # v10 纯黑背景（用户不喜欢蓝底）
-TEXT = (235, 242, 251); MUTED = (165, 184, 209)
-RED = (248, 113, 113); YELLOW = (250, 204, 21)
-GREEN = (74, 222, 128)
-GREEN_TOP = (22, 90, 58); GREEN_BOT = (15, 58, 38)
-HDR_TOP = (29, 29, 29); HDR_BOT = (21, 21, 21)  # v10 中性灰（原值带蓝 tint，已去蓝；亮度不变）
-SEP = (51, 51, 51)            # 行分隔线（v10 中性灰去蓝；亮度不变）
-HDR_SEP = (63, 63, 63)        # 表头条底边（v10 中性灰去蓝；亮度不变）
-MOD = {'A': (76, 195, 255), 'B': (45, 212, 191), 'C': (167, 139, 250),
-       'D': (245, 185, 66), 'E': (249, 115, 22), 'F': (248, 113, 113),
-       'G': (74, 222, 128)}
+# Material 3 Expressive 深色色板（2026-12-12 定版，与雷达 gen_v11.py 一致）：
+# surface 底、surfaceContainer 色带、tonal pill chip；无玻璃罩/光晕/金徽章/蓝底。
+BG = (20, 18, 22)                 # surface #141216
+TEXT = (230, 225, 229)            # onSurface #E6E1E5
+MUTED = (202, 196, 208)           # onSurfaceVariant #CAC4D0
+RED = (255, 180, 171)             # error #FFB4AB（重要度红点）
+YELLOW = (255, 184, 119)          # 预计行橙 #FFB877
+GREEN = (168, 218, 181)           # 方向行绿 #A8DAB5
+GREEN_TINT = (22, 54, 38)         # 已公布行绿色 tonal tint（进度标记，一眼可辨）
+SURFACE_LOW = (29, 27, 32)        # surfaceContainerLow #1D1B20（偶数行/表头）
+SURFACE = (33, 31, 38)            # surfaceContainer #211F26（组头）
+SURFACE_ODD = (24, 22, 27)        # 奇数行（介于底色与 Low 之间）
+SEP = (73, 69, 79)                # outlineVariant #49454F 行分隔线
+# 模块标签 tonal chip：(底, 字)
+MOD = {'A': ((74, 68, 88), (234, 221, 255)),    # primaryContainer 系
+       'B': ((0, 82, 47), (195, 240, 210)),     # green container
+       'C': ((95, 65, 0), (255, 221, 184)),     # orange container
+       'D': ((88, 66, 0), (255, 225, 161)),     # yellow container
+       'E': ((147, 0, 10), (255, 218, 214)),    # errorContainer 系
+       'F': ((115, 36, 62), (255, 217, 227)),   # pink container
+       'G': ((55, 74, 60), (211, 232, 216))}    # sage container
 MOD_NAME = {'A': '央行', 'B': '宏观', 'C': '财报', 'D': '美债',
             'E': '加密', 'F': '地缘', 'G': '交易日历'}
 
-def _vgrad_l(w, h, top_a, bot_a):
-    g = Image.new("L", (1, h))
-    g.putdata([int(top_a + (bot_a - top_a) * y / max(h - 1, 1)) for y in range(h)])
-    return g.resize((w, h))
-
-def _glow(base, cx, cy, rw, rh, color, alpha):
-    layer = Image.new("RGBA", base.size, (0, 0, 0, 0))
-    ImageDraw.Draw(layer).ellipse([cx - rw, cy - rh, cx + rw, cy + rh], fill=color + (alpha,))
-    base.alpha_composite(layer.filter(ImageFilter.GaussianBlur(160)))
-
-def _band(base, box, top_a=20, bot_a=8):
-    """全宽色带玻璃罩：白色纵向渐变（顶亮底暗），方角。"""
-    x0, y0, x1, y1 = box
-    w, h = x1 - x0, y1 - y0
-    layer = Image.new("RGBA", (w, h), (255, 255, 255, 255))
-    layer.putalpha(_vgrad_l(w, h, top_a, bot_a))
-    base.alpha_composite(layer, (x0, y0))
-
-def _green_band(base, box):
-    """已公布行：绿色纵向渐变底 + 白色玻璃罩。"""
-    x0, y0, x1, y1 = box
-    w, h = x1 - x0, y1 - y0
-    g = Image.new("RGBA", (1, h))
-    g.putdata([tuple(int(GREEN_TOP[i] + (GREEN_BOT[i] - GREEN_TOP[i]) * y / max(h - 1, 1))
-                     for i in range(3)) + (255,) for y in range(h)])
-    base.alpha_composite(g.resize((w, h)), (x0, y0))
-    _band(base, box, top_a=14, bot_a=4)
-
-def _glass_card(base, box, radius):
-    """圆角玻璃卡（标题栏）：白渐变罩，描边与高光由调用方在 overlay 上画。"""
-    x0, y0, x1, y1 = box
-    w, h = x1 - x0, y1 - y0
-    mask = Image.new("L", (w, h), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, w - 1, h - 1], radius=radius, fill=255)
-    alpha = ImageChops.multiply(_vgrad_l(w, h, 22, 8), mask)
-    layer = Image.new("RGBA", (w, h), (255, 255, 255, 255))
-    layer.putalpha(alpha)
-    base.alpha_composite(layer, (x0, y0))
+def _fill(d, box, color, radius=0, corners=None):
+    """实色色带/卡片（M3 tonal surface，无渐变罩）。corners 为 PIL 的
+    (左上, 右上, 右下, 左下) 布尔组，用于按天分组卡的上下圆角。"""
+    if radius:
+        d.rounded_rectangle(box, radius=radius, fill=color, corners=corners)
+    else:
+        d.rectangle(box, fill=color)
 
 TOKEN = re.compile(r'[A-Za-z0-9＄]+(?:[.,\-/%][A-Za-z0-9＄]+)*')
 
@@ -196,6 +173,7 @@ DIRECTIONS = [
     ('台积电', [('TSM', '利多'), ('AI股', '利多')]),
     ('Costco', [('COST', '利多'), ('消费股', '利多')]),
     ('Colossus', [('电力股', '利多'), ('数据中心', '利多')]),
+    ('罗素', [('美股', '利多')]),
 ]
 
 # Expected (not yet published) direction, one-to-one onto assets, based on
@@ -260,8 +238,28 @@ DIRECTIONS = [
 # (unverified); US pressing owners to accept more risk; Brent ~$89.6-90.1
 # (settlement prints differ), WTI ~$81.4-81.9; EIA sees 2027 Brent avg
 # ~$85; Hormuz transits ~50% of pre-war (carried).
+# 2026-12-12 round (Sat, window unchanged 12-07 ~ 12-18): FTSE Russell
+# rebalance effective after 12-11 close (Anthropic into Russell 1000/
+# Top 200/Small Cap Completeness, 100% growth, ~$2.5bn passive buying,
+# ~$88bn rebalance trade est.; S&P +0.28% to 7066.17, Nasdaq +1.09%,
+# Dow -0.31%, VIX ~23.25) -> published, stocks bullish. New rows:
+# Nasdaq-100 annual reconstitution list due 12-11 20:00 ET (12-12 09:00
+# Beijing; Anthropic confirmed for 12-21, HLT/GM/KMB likely adds,
+# CRWV/ODFL deletion risk, forced ANT buying est. $12.7-20.1bn on 12-18);
+# federal funding expiry 12-11 23:59 ET (House 344-74 CR to 2027-03-19,
+# Senate cloture 85-14 on 12-11, final vote/signing unconfirmed at run
+# time -> aversion likely, bullish); White House Cook panel reported
+# 12-14 (agenda undisclosed, Fed-independence wildcard -> bearish);
+# BoE 12-17 12:00 London (Bank Rate 4.00%, market ~80-90% pricing hike
+# to 4.25%, Reuters poll flipped to hike 34/60 -> GBP bullish, stocks
+# bearish); Deribit weekly expiry 12-18 08:00 UTC (BTC OI ~$1.34bn max
+# pain $52k vs spot ~$46.5k, ETH ~$0.14bn max pain $1520 vs ~$1438 ->
+# bullish pin bias). US-Iran 12-12 update: Brent -~5.7% intraday 12-11
+# to ~$85.0 (Aug low), WTI ~$77.2 on de-escalation pricing (House war
+# powers vote 213-208 on 12-10, Eisenkot government approved 58-50
+# ousting Netanyahu, Araghchi mediator proposal incl. Hormuz reopening
+# executable in two days) -> expected oil/gold flipped to bearish.
 EXPECTED_DIRECTIONS = [
-    ('罗素', [('美股', '中性')]),
     ('PJM 2029/30', [('电力股', '利多'), ('数据中心', '利空')]),
     ('Warren', [('NVDA', '中性'), ('AI股', '中性')]),
     ('PPI', [('美股', '利空'), ('2Y', '利空')]),
@@ -277,7 +275,12 @@ EXPECTED_DIRECTIONS = [
     ('四巫日', [('美股', '中性')]),
     ('Oracle', [('ORCL', '中性'), ('AI股', '中性')]),
     ('密歇根', [('美股', '利多'), ('消费股', '利多')]),
-    ('美-伊', [('油价', '利多'), ('黄金', '利多')]),
+    ('纳斯达克 100', [('美股', '中性'), ('AI股', '利多')]),
+    ('拨款到期', [('美股', '利多'), ('2Y', '利多')]),
+    ('Cook', [('美股', '利空'), ('2Y', '利空')]),
+    ('英国央行', [('英镑', '利多'), ('美股', '利空')]),
+    ('Deribit', [('BTC', '利多'), ('ETH', '利多')]),
+    ('美-伊', [('油价', '利空'), ('黄金', '利空')]),
     ('美俄乌', [('油价', '利空'), ('黄金', '利空')]),
 ]
 
@@ -355,32 +358,21 @@ img_h = (MARGIN + TITLE_H + 24 + HDR_H
      + GROUP_GAP * (len(group_data) - 1)
      + 40 + FOOT_H + MARGIN)
 H = img_h
-base = Image.new('RGBA', (W, H), (0, 0, 0, 255))
-_bg = Image.new('RGBA', (1, H))
-_bg.putdata([tuple(int(BG_TOP[i] + (BG_BOT[i] - BG_TOP[i]) * y / (H - 1)) for i in range(3)) + (255,)
-             for y in range(H)])
-base.alpha_composite(_bg.resize((W, H)))
-_glow(base, 2100, H - 200, 700, 420, (180, 130, 40), 10)  # 右下暖金光晕保留；顶部冷蓝光晕已去掉（v10 用户不喜欢蓝底）
-d = ImageDraw.Draw(base)
-hl_lines = []  # 顶部内高光线 (x0, y, x1)，循环后统一画在 overlay 上
-f_title = font(54, True); f_sub = font(26); f_hdr = font(HDR_FS, True)
+img = Image.new('RGB', (W, H), BG)  # M3 surface 实色底，无渐变/光晕
+d = ImageDraw.Draw(img)
+f_title = font(62, True); f_sub = font(26); f_hdr = font(HDR_FS, True)
 f_cell = font(FS); f_dir = font(FS, True); f_exp = font(FS, True); f_small = font(21); f_group = font(26, True)
 FONTS = {'cell': f_cell, 'dir': f_dir, 'exp': f_exp}
 
 y = MARGIN
-_glass_card(base, (MARGIN, y, W - MARGIN, y + TITLE_H), 16)
-hl_lines.append((MARGIN + 16, y + 1, W - MARGIN - 16))
-# 2026-11-07 用户要求：标题栏左侧蓝色竖线去掉（原 MARGIN+14 宽蓝条已删）
-d.text((MARGIN + 40, y + 26), '投研终端｜事件日历', font=f_title, fill=TEXT)
-d.text((MARGIN + 40, y + 102), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-11 07:46  ｜  窗口：2026-12-07 ~ 2026-12-18  ｜  日期与时间均为北京时间',
+# M3 大标题层级：标题直接落在 surface 上，不套面板（与雷达 v11 一致）
+d.text((MARGIN + 18, y + 14), '投研终端｜事件日历', font=f_title, fill=TEXT)
+d.text((MARGIN + 18, y + 104), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-12 07:46  ｜  窗口：2026-12-07 ~ 2026-12-18  ｜  日期与时间均为北京时间',
        font=f_sub, fill=MUTED)
 y += TITLE_H + 24
-# column header band: left edge MARGIN+18, right W-MARGIN-6
-_hdr = Image.new('RGBA', (1, HDR_H))
-_hdr.putdata([tuple(int(HDR_TOP[i] + (HDR_BOT[i] - HDR_TOP[i]) * yy / max(HDR_H - 1, 1))
-                    for i in range(3)) + (255,) for yy in range(HDR_H)])
-base.alpha_composite(_hdr.resize((W - MARGIN - 6 - (MARGIN + 18), HDR_H)), (MARGIN + 18, y))
-d.line([(MARGIN + 18, y + HDR_H - 1), (W - MARGIN - 6, y + HDR_H - 1)], fill=HDR_SEP, width=1)
+# column header band: left edge MARGIN+18, right W-MARGIN-6（色带左右留边，防盖边）
+_fill(d, (MARGIN + 18, y, W - MARGIN - 6, y + HDR_H), SURFACE_LOW, radius=28)
+d.line([(MARGIN + 18 + 28, y + HDR_H - 1), (W - MARGIN - 6 - 28, y + HDR_H - 1)], fill=SEP, width=1)
 x = MARGIN + 18
 headers = ['北京时间', '模块', '事件', '涉及资产', '', '关注点 / 预期']
 for i, htxt in enumerate(headers):
@@ -393,8 +385,9 @@ for gi, gd in enumerate(group_data):
         y += GROUP_GAP
     n = len(gd['rows'])
     p = sum(1 for r in gd['rows'] if r[3])
-    _band(base, (MARGIN + 18, y, W - MARGIN - 6, y + GROUP_H), top_a=26, bot_a=12)
-    hl_lines.append((MARGIN + 18, y + 1, W - MARGIN - 6))
+    # 按天分组卡：组头 surfaceContainer，上圆角 28；末行下圆角收口
+    _fill(d, (MARGIN + 18, y, W - MARGIN - 6, y + GROUP_H), SURFACE,
+          radius=28, corners=(True, True, False, False))
     # 2026-11-11 用户定版：组头先标周几（重点标出，大号加粗），再标日期；
     # 无周几的组（如日期待定/持续）保持原样。已公布项数用绿色标出。
     m_wd = re.search(r'（(周[一二三四五六日])）', gd['date'])
@@ -418,17 +411,15 @@ for gi, gd in enumerate(group_data):
     y += GROUP_H
     for idx, (c, rl, rh, is_pub) in enumerate(gd['rows']):
         accent = RED if c[5] == '🔴' else YELLOW
-        # published rows: green glass tint; others keep zebra glass.
+        # published rows: green tonal tint (progress marker); others zebra tonal.
         # No per-row left accent bar (user: unnecessary; dot shows importance).
-        if is_pub:
-            _green_band(base, (MARGIN + 18, y, W - MARGIN - 6, y + rh))
-            hl_lines.append((MARGIN + 18, y + 1, W - MARGIN - 6))
-        elif idx % 2 == 0:
-            _band(base, (MARGIN + 18, y, W - MARGIN - 6, y + rh), top_a=16, bot_a=6)
-        else:
-            _band(base, (MARGIN + 18, y, W - MARGIN - 6, y + rh), top_a=8, bot_a=3)
+        last = idx == len(gd['rows']) - 1
+        row_fill = GREEN_TINT if is_pub else (SURFACE_LOW if idx % 2 == 0 else SURFACE_ODD)
+        _fill(d, (MARGIN + 18, y, W - MARGIN - 6, y + rh), row_fill,
+              radius=28 if last else 0,
+              corners=(False, False, True, True) if last else None)
         mod = c[2].split()[0]
-        mc = MOD.get(mod, MUTED)
+        mc_bg, mc_fg = MOD.get(mod, ((74, 68, 88), (234, 221, 255)))
         x = MARGIN + 18
         col_vals = [(rl['time'], f_cell, TEXT), (None, None, TEXT),
                     (rl['event'], f_cell, TEXT), (rl['assets'], f_cell, TEXT),
@@ -436,8 +427,10 @@ for gi, gd in enumerate(group_data):
         for i, (lines, fnt, fill) in enumerate(col_vals):
             wcol = COLS[i] if i < 5 else FOCUS_W
             if i == 1:
-                d.rounded_rectangle([x + 8, y + 10, x + wcol - 8, y + 44], radius=8, fill=mc)
-                d.text((x + 8, y + 11), f' {mod} {MOD_NAME.get(mod, "")}', font=font(21, True), fill=(9, 15, 27))
+                # 模块 tonal pill chip（全胶囊）
+                d.rounded_rectangle([x + 8, y + 10, x + wcol - 8, y + 44], radius=17, fill=mc_bg)
+                d.text((x + wcol / 2, y + 27), f'{mod} {MOD_NAME.get(mod, "")}',
+                       font=font(21, True), fill=mc_fg, anchor='mm')
             elif i == 4:
                 d.ellipse([x + 12, y + 12, x + 36, y + 36], fill=accent)
             elif i == 5:
@@ -447,19 +440,10 @@ for gi, gd in enumerate(group_data):
                 for j, ln in enumerate(lines):
                     d.text((x + 8, y + 12 + j * LH), ln, font=fnt, fill=fill)
             x += wcol + 12
-        d.line([MARGIN + 18, y + rh, W - MARGIN - 6, y + rh], fill=SEP, width=1)
+        if not last:
+            d.line([MARGIN + 18 + 28, y + rh, W - MARGIN - 6 - 28, y + rh], fill=SEP, width=1)
         y += rh
 y += 24
-# overlay：标题卡描边 + 组头/已公布行的顶部内高光（半透明须经 overlay 合成）
-ov = Image.new('RGBA', (W, H), (0, 0, 0, 0))
-od = ImageDraw.Draw(ov)
-od.rounded_rectangle([MARGIN, MARGIN, W - MARGIN, MARGIN + TITLE_H], radius=16,
-                     outline=(255, 255, 255, 38), width=1)
-for (hx0, hy, hx1) in hl_lines:
-    od.line([(hx0, hy), (hx1, hy)], fill=(255, 255, 255, 60), width=1)
-base.alpha_composite(ov)
-img = base.convert('RGB')
-d = ImageDraw.Draw(img)
 foot_txt = (f'绿色底纹 = 已公布（共 {len(published)} 项），组内已公布排前面；已公布行标实际结果方向，未公布行标预计方向（均按涉及资产一一对应）  ｜  表内只收红色高重要度事件'
             if published else
             '本轮无已公布项；未公布行标预计方向（均按涉及资产一一对应）  ｜  表内只收红色高重要度事件')

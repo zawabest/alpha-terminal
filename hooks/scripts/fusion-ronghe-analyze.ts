@@ -3,7 +3,7 @@
 // 用法：bun run ~/hooks/scripts/fusion-ronghe-analyze.ts <参数JSON文件路径>
 // 参数 JSON：{ symbol, margin, lev, maxLoss, feePct|null, holdC,
 //              signal: { dir: "long"|"short", moveAtr, volRatio|null,
-//                        levelDistAtr|null } | null }
+//                        levelDistAtr|null, posterior|null } | null }
 // 输出：stdout 只打印一行 JSON：
 //   成功 { ok:true, symbol, cur, atrPct, feePct, signalFactor, strength,
 //          recommended: "long"|"short"|"tie",
@@ -13,12 +13,14 @@
 //          "no_candidates"|"exception", detail }
 //
 // 与原版 fusion-analyze 的唯一区别（用户定版的融合口径）：触发信号本身
-// 是这次分析的输入，不只是拿来比方向。信号强度由三件合成——这一波的
-// 幅度（ATR 倍数，0.8 为触发下限、2.0 记满）、确认根量比（1.0 为触发
-// 下限、2.0 记满）、极值离支撑/阻力的距离（0.35 ATR 内记满）——合成
-// strength(0..1)，得到 signalFactor = 1 − 0.30 × strength（0.70..1.00），
-// 乘到信号方向那一单的被止损概率上，亏损期望按同比例缩放（止损金额
-// 不变）。推荐方向用修正后的两边数值按原口径比较（亏损期望差距
+// 是这次分析的输入，不只是拿来比方向。贝叶斯 v1（2026-12-12 用户令）：
+// 信号因子由触发后验导出——signalFactor = (1 − posterior)/(1 − π)，
+// π=0.429 为候选段先验，即「非真拐点」概率相对先验的贝叶斯更新比，
+// 钳到旧安全界 [0.70, 1.00]；strength = posterior 本身。posterior
+// 缺失（旧 payload/参数文件回退旧规则触发）时退回旧三件合成公式
+// （幅度/量比/距关键位，0.70..1.00），并在输出里标明口径。因子乘到
+// 信号方向那一单的被止损概率上，亏损期望按同比例缩放（止损金额
+// 不变）；引擎内 pStop 已含 δ 校准与拐点后验因子（full-engine）。推荐方向用修正后的两边数值按原口径比较（亏损期望差距
 // <1 USDC 时比被止损概率，再并列记 tie）。base* 字段保留修正前原值，
 // 供融合记录对照。其余计算口径与空间「投研终端｜开仓辅助」页面点
 // 「分析」完全一致：同一个 engine.ts 的 analyzeCore、同一批现拉数据
@@ -96,6 +98,7 @@ interface SignalArg {
   moveAtr: number;
   volRatio: number | null;
   levelDistAtr: number | null;
+  posterior?: number | null;
 }
 
 interface Args {
@@ -112,15 +115,27 @@ function clamp(v: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, v));
 }
 
-/* 信号强度 → 概率修正倍数。无信号（手动直跑）时 factor=1、不修正。 */
-function signalFactorOf(sig: SignalArg | null): { factor: number; strength: number } {
-  if (!sig) return { factor: 1, strength: 0 };
+/* 信号 → 概率修正倍数（贝叶斯 v1）。无信号（手动直跑）时 factor=1。
+   有后验：factor = (1 − posterior)/(1 − π)，π=0.429，钳 [0.70, 1]。
+   无后验（回退旧规则触发）：旧三件合成，输出口径标 legacy。 */
+const BAYES_PRIOR_PI = 0.42897;
+function signalFactorOf(sig: SignalArg | null): {
+  factor: number;
+  strength: number;
+  posterior: number | null;
+  basis: "bayes_v1" | "legacy" | "none";
+} {
+  if (!sig) return { factor: 1, strength: 0, posterior: null, basis: "none" };
+  if (typeof sig.posterior === "number" && sig.posterior >= 0 && sig.posterior <= 1) {
+    const factor = clamp((1 - sig.posterior) / (1 - BAYES_PRIOR_PI), 0.7, 1);
+    return { factor, strength: sig.posterior, posterior: sig.posterior, basis: "bayes_v1" };
+  }
   const amp = clamp((sig.moveAtr - 0.8) / 1.2, 0, 1);
   const vol = sig.volRatio === null ? 0.5 : clamp((sig.volRatio - 1) / 1, 0, 1);
   const prox =
     sig.levelDistAtr === null ? 0.5 : clamp(1 - sig.levelDistAtr / 0.35, 0, 1);
   const strength = 0.45 * amp + 0.35 * vol + 0.2 * prox;
-  return { factor: 1 - 0.3 * strength, strength };
+  return { factor: 1 - 0.3 * strength, strength, posterior: null, basis: "legacy" };
 }
 
 type RunResult = Record<string, unknown>;
@@ -234,7 +249,12 @@ async function runOnce(args: Args): Promise<RunResult> {
     };
   }
 
-  const { factor: signalFactor, strength } = signalFactorOf(args.signal ?? null);
+  const {
+    factor: signalFactor,
+    strength,
+    posterior: signalPosterior,
+    basis: signalFactorBasis,
+  } = signalFactorOf(args.signal ?? null);
   const sigDir = args.signal?.dir ?? null;
 
   // 每边最优档：信号方向那一边把 signalFactor 乘进 pStop、expLoss 按同
@@ -292,6 +312,9 @@ async function runOnce(args: Args): Promise<RunResult> {
     factorWeights,
     signalFactor,
     strength,
+    engineVersion: "贝叶斯 v1",
+    posterior: signalPosterior,
+    signalFactorBasis,
     recommended,
     // 当时输入快照（通知与页面详情的「输入表单」部分原样呈现）：方向即
     // 本次触发的信号方向；支撑/阻力为分析那一刻按同一口径推导的值。

@@ -1,31 +1,38 @@
 #!/usr/bin/env python3
-# 规范模板（统一库）：AI Infra 周报用户版信息图生成器。来源：hidden_files/ai-infra/2026-11-29/gen_infographic.py（最新版）。
+# 规范模板（统一库）：AI Infra 周报用户版信息图生成器。
+# 设计语言（2026-12-12 用户选定谷歌版，与市场雷达 gen_v11 同口径）：Google Material 3
+# Expressive 深色——surface 底、tonal surfaceContainer 卡片、36 大圆角、模块标题
+# tonal pill chip；旧深蓝终端风（蓝底 + 左侧色条 + 主题色描边）作废。
 # 用法：每轮复制本文件到本轮归档目录 hidden_files/ai-infra/<YYYY-MM-DD>/gen_infographic.py，替换数据/日期与 BASE/OUT 路径为本轮后运行；
 # 不要从上一轮目录复制。模板本身有改动时，同步更新本文件并提交。
 """投研终端 · AI 基础设施周报用户版信息图生成器（中文优先）2026-11-29 期
-版式：每个模块独立卡片（卡片底 + 主题色描边 + 左侧色条）
+版式：每个模块独立卡片（tonal 卡片底 + 大圆角 + 标题 tonal pill chip，无描边、无色条）
 注意：文案里的半角 $ 一律用全角 ＄（防 mathtext/tofu 坑）"""
 from PIL import Image, ImageDraw, ImageFont
 
 W = 1600
-BG = (9, 15, 27)
-CARD = (21, 33, 55)
-INNER = (27, 42, 69)
-TXT = (235, 242, 251)
-SUB = (165, 184, 209)
-ACC = (76, 195, 255)
-AMBER = (245, 185, 66)
-RED = (248, 113, 113)
-GREEN = (74, 222, 128)
-PURPLE = (167, 139, 250)
-ORANGE = (249, 115, 22)
-TEAL = (45, 212, 191)
+# Material 3 tonal 色板（与市场雷达 gen_v11 一致）
+BG = (20, 18, 22)            # surface #141216
+CARD = (29, 27, 32)          # surfaceContainerLow #1D1B20
+CARD2 = (33, 31, 38)         # surfaceContainer #211F26（与 CARD 交替）
+INNER = (38, 35, 43)         # surfaceContainerHigh（卡内子卡）
+TXT = (230, 225, 229)        # onSurface #E6E1E5
+SUB = (202, 196, 208)        # onSurfaceVariant #CAC4D0
+ACC = (208, 188, 255)        # primary（深色版）#D0BCFF
+AMBER = (255, 184, 119)      # 橙 #FFB877
+RED = (242, 184, 181)        # error（深色版）#F2B8B5
+GREEN = (168, 218, 181)      # 绿 #A8DAB5
+PURPLE = (239, 184, 200)     # tertiary 粉
+ORANGE = (255, 171, 145)
+TEAL = (166, 217, 200)
 
-FONT = "/home/hatch/.fonts/NotoSansSC.ttf"
+# 静态字重（可变字体 NotoSansSC.ttf 在 PIL 下默认 Thin，禁用）
+FONT_REG = "/home/hatch/.fonts/static/NotoSansSC-Regular.otf"
+FONT_BOLD = "/home/hatch/.fonts/static/NotoSansSC-Bold.otf"
 OUT = "/home/hatch/workspace/goals/goal/hidden_files/ai-infra/2026-11-29/infographic.png"
 
-def F(size):
-    return ImageFont.truetype(FONT, size)
+def F(size, bold=0):
+    return ImageFont.truetype(FONT_BOLD if bold else FONT_REG, size)
 
 H = 7000
 img = Image.new("RGB", (W, H), BG)
@@ -46,13 +53,11 @@ MEASURE = False
 d = real_draw
 
 def text(x, y, s, size=24, color=TXT, bold=0, anchor="la"):
-    f = F(size)
-    if size < 30 and bold > 1:
-        bold = 1  # 小字号 stroke_width=2 会让 CJK 字形双影（2026-11-08 实测）
+    # bold>=1 直接用静态 Bold 字重，不再用 stroke_width 描边加粗（会双影）
+    f = F(size, bold)
     if not MEASURE:
-        d.text((x, y), s, font=f, fill=color, anchor=anchor,
-               stroke_width=bold, stroke_fill=color)
-    bb = d.textbbox((x, y), s, font=f, anchor=anchor, stroke_width=bold)
+        d.text((x, y), s, font=f, fill=color, anchor=anchor)
+    bb = d.textbbox((x, y), s, font=f, anchor=anchor)
     return bb[3] - bb[1]
 
 def wrap(s, size, max_w):
@@ -80,9 +85,7 @@ def para(x, y, s, size=24, color=TXT, bold=0, max_w=W - 200, lh=1.5):
     return y
 
 y = 0
-# ---- 标题栏（不装箱） ----
-d.rectangle([0, 0, W, 150], fill=(13, 22, 40))
-d.rectangle([0, 148, W, 150], fill=ACC)
+# ---- 标题栏（不装箱，大标题落在 surface 上） ----
 y = 34
 text(60, y, "投研终端｜AI 基础设施周报", 44, TXT, bold=2); y += 70
 text(60, y, "2026-11-29 当周 ｜ 数据截面：北京时间 2026-11-29 ｜ 14 个核实事件（窗口 11-23~11-29）", 22, SUB)
@@ -98,9 +101,12 @@ def S(title, color):
 
 def section(title, color):
     global y
-    y += 28
-    text(84, y - 4, title, 34, color, bold=2)
-    y += 60
+    y += 24
+    chip_bg = tuple(int(c * 0.30) for c in color)  # 主题色的深 tonal 容器底
+    chip_w = d.textlength(title, font=F(30, bold=1)) + 52
+    d.rounded_rectangle([64, y, 64 + chip_w, y + 56], radius=28, fill=chip_bg)
+    text(64 + chip_w / 2, y + 28, title, 30, color, bold=1, anchor="mm")
+    y += 76
 
 def bar_row(label, score, current=False, up=False):
     global y
@@ -110,8 +116,8 @@ def bar_row(label, score, current=False, up=False):
         text(x0 + 110, y, "↑升级", 20, RED, bold=1)
     bx = 350
     for i in range(10):
-        c = RED if current else (ACC if i < score else (42, 59, 85))
-        d.rectangle([bx + i * 92, y + 6, bx + i * 92 + 80, y + 30], fill=c)
+        c = RED if current else (ACC if i < score else (54, 50, 60))
+        d.rounded_rectangle([bx + i * 92, y + 6, bx + i * 92 + 80, y + 30], radius=8, fill=c)
     text(bx + 940, y, f"{score}/10", 24, SUB)
     if current:
         text(bx + 1050, y, "← 当前瓶颈", 24, AMBER, bold=2)
@@ -174,7 +180,7 @@ def s4():
     for i, (t, c, rows) in enumerate(cols):
         x = 80 + i * cw
         nh = 52 + len(rows) * 34 + 16
-        d.rectangle([x, y, x + cw - 24, y + nh], fill=INNER, outline=c, width=2)
+        d.rounded_rectangle([x, y, x + cw - 24, y + nh], radius=24, fill=INNER)
         text(x + 20, y + 12, t, 24, c, bold=2)
         yy = y + 52
         for r, rc in rows:
@@ -265,9 +271,9 @@ for title, color, fn in sections:
 # ---- 画卡片（在内容之下） ----
 MEASURE = False
 d = real_draw
-for (y_start, y_end, color) in boxes:
-    d.rectangle([40, y_start - 10, W - 40, y_end + 18], fill=CARD, outline=color, width=2)
-    d.rectangle([40, y_start - 10, 54, y_end + 18], fill=color)
+for i, (y_start, y_end, color) in enumerate(boxes):
+    d.rounded_rectangle([40, y_start - 10, W - 40, y_end + 18], radius=36,
+                        fill=CARD if i % 2 == 0 else CARD2)
 
 # ---- 第二遍：真实绘制内容 ----
 y = Y0
@@ -278,7 +284,6 @@ for title, color, fn in sections:
 
 # ---- 页脚 ----
 y += 20
-d.rectangle([0, y, W, y + 90], fill=(13, 22, 40))
 text(60, y + 18, "◆ 官方/证实 ｜ ◇ 传闻/推测 ｜ 完整文字版已归档，供事件日历 / 市场雷达 / 模拟盘复用", 20, SUB)
 text(60, y + 50, "投研终端 · 每周日约 20:46 自动生成", 20, SUB)
 y += 90

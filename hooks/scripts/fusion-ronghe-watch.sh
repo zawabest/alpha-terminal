@@ -1,4 +1,12 @@
 #!/usr/bin/env bash
+# 贝叶斯 v1（2026-12-12 用户令）：拐点触发由四条硬规则改为朴素贝叶斯
+# 后验概率触发——五特征分箱似然比（Jeffreys 平滑）+ Platt 校准，后验 ≥ τ
+# 触发；参数在 hidden_files/fusion-ronghe/bayes-v1-params.json，由
+# backtest/bayes-v1-calibrate.py 离线回放估计（不拍分数）。参数文件缺失/
+# 损坏时自动回退旧四条硬规则。窗口门控、两道通知门、notified 语义、
+# 成交上冲过滤、通知格式全部不变。回退：恢复
+# hidden_files/fusion-ronghe/fusion-ronghe-watch.sh.bak-2026-12-12-pre-bayes-v1
+# 或 git 回退 tag pre-bayes-v1 对应文件。
 # fusion-ronghe-watch: 信号融合监控（空间「投研终端｜开仓辅助融合版」专用，与
 # 「投研终端｜信号监控」空间完全独立：不读它的 monitors.json、不发它的
 # 旁聊、不动它的任何状态）。空间经 fusion-watch/monitors.json 布防
@@ -103,6 +111,43 @@ mkdir -p "$STATE_DIR" "$(dirname "$MON_FILE")"
 
 DRY=0
 [ "${HATCH_HOOK_DRY_RUN:-0}" = "1" ] && DRY=1
+
+# 轮询心跳 + 保活自愈（2026-12-12 断档修复）：记录上一轮时刻，触发时 payload
+# 带 poll_gap_minutes 与北京时间触发时刻 trigger_time_bj，迟到提醒必须标注
+# （口径见 hook 定义）。保活服务只做心跳活动、不跑判定、不碰 state/去重；
+# VM 被换后 /etc 里的 unit 消失，每轮检查并自愈重装。失败不阻塞本轮判定。
+HB_FILE="$STATE_DIR/last_round_ms"
+HB_NOW_MS=$(date +%s%3N)
+POLL_GAP_MIN=0
+if [ -f "$HB_FILE" ]; then
+  HB_PREV_MS=$(cat "$HB_FILE" 2>/dev/null || echo 0)
+  case "$HB_PREV_MS" in ''|*[!0-9]*) HB_PREV_MS=0 ;; esac
+  if [ "$HB_PREV_MS" -gt 0 ] && [ "$HB_NOW_MS" -gt "$HB_PREV_MS" ]; then
+    POLL_GAP_MIN=$(( (HB_NOW_MS - HB_PREV_MS) / 60000 ))
+  fi
+fi
+TRIGGER_TIME_BJ=$(TZ=Asia/Shanghai date -d "@$((HB_NOW_MS/1000))" '+%m-%d %H:%M')
+if [ "$DRY" = "0" ]; then
+  echo "$HB_NOW_MS" > "$HB_FILE" 2>/dev/null || true
+  if ! systemctl is-active --quiet fusion-keepalive.service 2>/dev/null; then
+    {
+      cat > /etc/systemd/system/fusion-keepalive.service <<'UNIT'
+[Unit]
+Description=Fusion console keepalive (polling gap mitigation)
+After=network.target
+[Service]
+Type=simple
+ExecStart=/bin/bash /home/hatch/workspace/goals/goal/hidden_files/fusion-ronghe/keepalive.sh
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=multi-user.target
+UNIT
+      systemctl daemon-reload
+      systemctl enable --now fusion-keepalive.service
+    } >/dev/null 2>&1 || true
+  fi
+fi
 
 if [ ! -f "$MON_FILE" ]; then
   silent "no_monitors" '{}'
@@ -322,6 +367,24 @@ fi
 
 NOW_MS=$(date +%s%3N)
 
+# 贝叶斯 v1 参数（缺失/损坏 → null，DECISION 内回退旧四条）
+POLL_GAP_MIN="${POLL_GAP_MIN:-0}"
+TRIGGER_TIME_BJ="${TRIGGER_TIME_BJ:-$(TZ=Asia/Shanghai date '+%m-%d %H:%M')}"
+BAYES_PARAMS_FILE="$HOME/workspace/goals/goal/hidden_files/fusion-ronghe/bayes-v1-params.json"
+BAYES_PARAMS='null'
+if [ -f "$BAYES_PARAMS_FILE" ]; then
+  BAYES_PARAMS=$(jq -c 'if (.tau|type)=="number" and (.log_lr|type)=="array" then . else null end' "$BAYES_PARAMS_FILE" 2>/dev/null || echo 'null')
+fi
+if [ "$BAYES_PARAMS" = "null" ]; then
+  log "bayes_params_missing" '{"fallback":"old_rules"}'
+fi
+# 断档重放根数：轮询间隔 >5 分钟时按 15 分钟一根补算中间已收盘 K 线（上限 20 根）
+REPLAY_N=1
+if [ "${POLL_GAP_MIN:-0}" -gt 5 ]; then
+  REPLAY_N=$(( 1 + POLL_GAP_MIN / 15 ))
+  [ "$REPLAY_N" -gt 20 ] && REPLAY_N=20
+fi
+
 # ---- 取最近 50 根 15m K 线，归一化 [{t,o,h,l,c}]；失败返回非 0 ----
 fetch_candles() {
   local SYMBOL="$1"
@@ -383,8 +446,14 @@ while IFS= read -r MON; do
     continue
   fi
 
+  # 贝叶斯 v1 断档重放：从旧到新逐根补算（REPLAY_N=1 时只算最新一根，与旧行为一致）；
+  # 每根切片以该根为最新已收盘、下一根为成形中，与当时实时判定同口径；episode 去重靠 state。
+  for ((OFF=REPLAY_N-1; OFF>=0; OFF--)); do
+  CANDLES_SLICE=$(echo "$CANDLES" | jq -c --argjson off "$OFF" 'if $off == 0 then . else .[:length-$off] end')
+  SLICE_N=$(echo "$CANDLES_SLICE" | jq 'length')
+  [ "$SLICE_N" -lt 14 ] && continue
   MSTATE=$(echo "$STATE_JSON" | jq -c --arg id "$MON_ID" '.monitors[$id] // {}')
-  DECISION=$(echo "$CANDLES" | jq -c --argjson mon "$MON" --argjson st "$MSTATE" '
+  DECISION=$(echo "$CANDLES_SLICE" | jq -c --argjson mon "$MON" --argjson st "$MSTATE" --argjson bp "$BAYES_PARAMS" '
     (if ($mon.atrAbs // 0) > 0 then ($mon.atrAbs | tonumber) else 0 end) as $monAtr
     | (.[:-1]) as $closed
     | (.[-1]) as $f
@@ -431,27 +500,65 @@ while IFS= read -r MON; do
     | (if $riseVolAvg == null then true else (($lc.v // $riseVolAvg) >= $riseVolAvg) end) as $volOkUp
     | (if $riseVolAvg == null or $riseVolAvg == 0 then null else (($lc.v // 0) / $riseVolAvg) end) as $volRatioUp
     | ($seg[$loI + $pkI].t) as $peakT
+    # 贝叶斯 v1：五特征 + 朴素贝叶斯后验（参数 bp；bp 为 null 时 posterior=null）
+    | (if $atr > 0 then [
+        ($fall / $atr),
+        (($seg | length) - 1 - ($hiI + $trI)),
+        (($lc.c - $lc.o) / $atr),
+        $volRatio,
+        (if $support == null then null else ((($trough - $support) | if . < 0 then -. else . end) / $atr) end)
+      ] else null end) as $xReb
+    | (if $atr > 0 then [
+        ($rise / $atr),
+        (($seg | length) - 1 - ($loI + $pkI)),
+        (($lc.o - $lc.c) / $atr),
+        $volRatioUp,
+        (if $resistance == null then null else ((($peak - $resistance) | if . < 0 then -. else . end) / $atr) end)
+      ] else null end) as $xRej
+    | def binof($fi; $v):
+        if $v == null then ($bp.edges[$fi] | length)
+        else ([$bp.edges[$fi][] | select($v >= .)] | length) end;
+      def posterior($x):
+        if $bp == null or $x == null then null
+        else
+          ((($bp.prior_pi / (1 - $bp.prior_pi)) | log)
+           + ([range(0; 5) | $bp.log_lr[.][binof(.; $x[.])]] | add)) as $lo
+          | (1 / (1 + ((-(($bp.platt.a * $lo) + $bp.platt.b)) | exp)))
+        end;
+      def candidate($x; $runaway):
+        $x != null and $x[0] >= ($bp.candidate_min_move_atr // 0.5)
+        and $x[1] <= ($bp.candidate_max_bars_after_extreme // 10) and ($runaway | not);
+      (posterior($xReb)) as $postReb
+    | (posterior($xRej)) as $postRej
+    | (($price > $trough + 1.2 * $atr) or ($price < $trough - 0.5 * $atr)) as $runReb
+    | (($price < $peak - 1.2 * $atr) or ($price > $peak + 0.5 * $atr)) as $runRej
     | {
-        atr: $atr, price: $price,
+        atr: $atr, price: $price, closed_t: $lc.t,
         rebound: (
-          $atr > 0 and $fall >= 0.8 * $atr and $stall and $reboundNow and $volOk
-          and (($st.rebound_t // 0) != $troughT)
+          $atr > 0 and (($st.rebound_t // 0) != $troughT) and
+          (if $postReb != null
+           then (candidate($xReb; $runReb) and $postReb >= $bp.tau)
+           else ($fall >= 0.8 * $atr and $stall and $reboundNow and $volOk) end)
         ),
         rebound_info: {
           trough: $trough, trough_t: $troughT, support: $support,
           near_support: $nearSup,
           swing_high: $segHi, fall_atr: (if $atr > 0 then ($fall / $atr) else 0 end),
-          vol_ratio: $volRatio
+          vol_ratio: $volRatio, posterior: $postReb, features: $xReb,
+          old_rule: ($fall >= 0.8 * $atr and $stall and $reboundNow and $volOk)
         },
         reject: (
-          $atr > 0 and $rise >= 0.8 * $atr and $stallUp and $rejectNow and $volOkUp
-          and (($st.reject_t // 0) != $peakT)
+          $atr > 0 and (($st.reject_t // 0) != $peakT) and
+          (if $postRej != null
+           then (candidate($xRej; $runRej) and $postRej >= $bp.tau)
+           else ($rise >= 0.8 * $atr and $stallUp and $rejectNow and $volOkUp) end)
         ),
         reject_info: {
           peak: $peak, peak_t: $peakT, resistance: $resistance,
           near_resistance: $nearRes,
           swing_low: $segLo, rise_atr: (if $atr > 0 then ($rise / $atr) else 0 end),
-          vol_ratio: $volRatioUp
+          vol_ratio: $volRatioUp, posterior: $postRej, features: $xRej,
+          old_rule: ($rise >= 0.8 * $atr and $stallUp and $rejectNow and $volOkUp)
         }
       }
   ')
@@ -478,7 +585,12 @@ while IFS= read -r MON; do
           max_loss: ($mon.max_loss // null), fee_pct: ($mon.fee_pct // null),
           hold_c: ($mon.hold_c // 3),
           notify_threshold_pct: ($mon.notify_threshold_pct // 21),
-          rr_tier: ($mon.rr_tier // "strict")
+          rr_tier: ($mon.rr_tier // "strict"),
+          engine_version: "贝叶斯 v1",
+          posterior: $info.posterior,
+          features: $info.features,
+          old_rule_would_fire: $info.old_rule,
+          trigger_candle_t: $dec.closed_t
         }')
       TRIGGERS=$(echo "$TRIGGERS" | jq -c --argjson t "$TRIG" '. + [$t]')
       log "trigger" "$TRIG"
@@ -492,6 +604,7 @@ while IFS= read -r MON; do
         fi
       fi
     fi
+  done
   done
 done < <(echo "$MONITORS_JSON" | jq -c '.[]')
 
@@ -507,6 +620,11 @@ if [ "$(echo "$TRIGGERS" | jq 'length')" = "0" ]; then
 fi
 
 FIRST=$(echo "$TRIGGERS" | jq -c '.[0]')
-PAYLOAD=$(jq -nc --argjson first "$FIRST" --argjson triggers "$TRIGGERS" '$first + {triggers: $triggers}')
+# 触发时刻取触发那根 K 线的收盘时刻（断档重放时不是检出时刻）
+FIRST_CT=$(echo "$FIRST" | jq -r '.trigger_candle_t // empty')
+if [ -n "$FIRST_CT" ]; then
+  TRIGGER_TIME_BJ=$(TZ=Asia/Shanghai date -d "@$(( (FIRST_CT + 900000) / 1000 ))" '+%m-%d %H:%M')
+fi
+PAYLOAD=$(jq -nc --argjson first "$FIRST" --argjson triggers "$TRIGGERS" --argjson gap "${POLL_GAP_MIN:-0}" --arg ttb "$TRIGGER_TIME_BJ" '$first + {triggers: $triggers, poll_gap_minutes: $gap, trigger_time_bj: $ttb}')
 REASON=$(echo "$FIRST" | jq -r '.trigger')
 wake "$REASON" "$PAYLOAD"

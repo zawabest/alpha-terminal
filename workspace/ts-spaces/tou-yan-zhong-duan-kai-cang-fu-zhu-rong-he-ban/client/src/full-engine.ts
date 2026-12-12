@@ -18,6 +18,19 @@
 //  2. 「你的说明」文本改为参数传入（来源：旁聊补充，经后端 saveSideInfo/getSideInfo 同步），
 //     优先级与 v25 一致：手动字段 > 旁聊补充价位 > 自动推导。
 
+import {
+  BAYES_PRIOR_PI,
+  BAYES_TAU,
+  ENGINE_VERSION,
+  PSTOP_DELTA,
+  PSTOP_DELTA_N,
+  PSTOP_DELTA_SD,
+  calibratePStop,
+  factorBeta,
+  inflectionPosterior,
+} from "./bayes";
+
+export { ENGINE_VERSION };
 export type Dir = "long" | "short";
 
 export interface TermEvent {
@@ -938,8 +951,23 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
   };
   const calib = (mult: number, name: string): number => 1 + calibW(name) * (mult - 1);
   // 因子拆解注脚：该因子这次计入且权重不为 1 时，在 note 末尾标明。
-  const wNote = (name: string, counted: boolean): string =>
-    counted && calibW(name) !== 1 ? "；回测校准权重 ×" + calibW(name).toFixed(3) : "";
+  const wNote = (name: string, counted: boolean): string => {
+    if (!counted) return "";
+    // 贝叶斯 v1：权重是 Beta 后验均值映射（w = 1 + (θ − 0.5)，先验
+    // 强度 20），注脚带 θ 的 95% 可信区间，样本越少区间越宽、不装精确。
+    const fb = factorBeta(calibW(name));
+    return (
+      "；贝叶斯 v1 因子权重 ×" +
+      calibW(name).toFixed(3) +
+      "（命中率后验 θ=" +
+      fb.theta.toFixed(2) +
+      "，95% 可信区间 " +
+      fb.lo.toFixed(2) +
+      "–" +
+      fb.hi.toFixed(2) +
+      "）"
+    );
+  };
 
   // 优先级：手动填的字段 > 旁聊补充价位 > 自动值。补充只补手动没填的关键位；手动已填则以手动为准。
   if (noteLevels.sup !== null && !inp.manualSupport) {
@@ -1144,37 +1172,29 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
     patFactor = calib(clamp(lr, 0.78, 1.3), "K 线形态（《日本蜡烛图技术》）");
   })();
 
-  /* ----- 信号监控拐点概率（与「投研终端｜信号监控」同一套形态＋量能口径）-----
-     信号监控的判定（敏感时间窗口内、只看趋势、不看任何人的挂单价与成本）：
-     最近 20 根已收盘 15 分钟 K 线里先有一段 ≥0.8 倍波幅的下跌（顶部镜像为
-     上涨），极值之后不再创新低（新高）＝跌不动（涨不动），再出现反弹（回落）
-     确认、且确认根放量（量 ≥ 这一段的平均量），拐点成立。这里把同一套判定
-     拆成四个连续分量合成 0–100% 的概率，而不是二值触发：
-       深度分 ＝ clamp((段幅度 − 0.8) / 1.7, 0, 1)（段幅度以倍波幅计）
-       企稳分 ＝ clamp(极值后根数 / 3, 0, 1)（极值后没有再创新低/新高）
-       确认分 ＝ 收盘越过前一根极值 1.0 / 现价离开极值 ≥0.4 倍波幅且同向
-                收盘 0.8 / 离开 ≥0.25 倍波幅 0.4 / 刚离开极值 0.15 / 未离开 0
-       量能分 ＝ clamp(确认根量 ÷ 该段平均量, 0, 1)（无量数据则不计此项、
-                权重按比例摊给其余三项）
-     概率 ＝ 深度×30% ＋ 企稳×25% ＋ 确认×30% ＋ 量能×15%；段幅度没到 0.8 倍
-     波幅门槛时整体再乘 段幅度/0.8 打折（没有像样的下跌/上涨段就谈不上拐点）。
-     做多看底部拐点（跌不动反弹）、做空看顶部拐点（涨不动回落），两边都算；
-     净信号 ＝ 反方向概率 − 本方向概率，倍数 ＝ 1 ＋ 净信号×0.12，封顶
-     [0.90, 1.10]（权重与 Polymarket、言论层相当，不主导结果、不单独定方向、
-     不做平局裁决）。信号监控本身只在敏感窗口内报警，本因子在点「分析」时
-     按当前 K 线现算、不等窗口。K 线不足 14 根时无数据、不计入。 */
+  /* ----- 信号监控拐点后验（贝叶斯 v1，2026-12-12 用户令）-----
+     旧口径把深度/企稳/确认/量能按 30/25/30/15 加权合成概率——权重是
+     拍的，用户明确否掉。现口径与监控触发同一份信念：最近 20 根已收盘
+     15 分钟 K 线构造候选段，五特征（段幅度/ATR、极值后根数、确认根
+     反向收幅度/ATR、确认量比、极值距关键位/ATR）经朴素贝叶斯分箱
+     似然比 + Platt 校准算后验 P(真拐点|特征)，参数由 45 天全回放
+     离线估计（见 bayes.ts）。监控在后验 ≥ τ=0.62 时触发；本因子在
+     点「分析」时按当前 K 线现算双向后验、不等窗口。候选门同监控：
+     段幅度 <0.5 ATR 或极值后 >10 根或价格已跑远时，该方向不算候选
+     段、后验按先验 π 计（无证据更新，不硬凑）。净信号 ＝ 反方向后验
+     − 本方向后验，倍数 ＝ 1 ＋ 净信号×0.12，封顶 [0.90, 1.10]（因子
+     尺度不变、仍受 Beta 后验权重缩放，不主导结果、不单独定方向）。
+     K 线不足 14 根时无数据、不计入。 */
   interface TpSide {
-    prob: number; // 0..1 合成后的拐点概率
+    prob: number; // 0..1 贝叶斯后验 P(真拐点|五特征)；非候选段 = 先验 π
+    candidate: boolean; // 是否满足候选门（段幅度/极值后根数/未跑远）
+    features: (number | null)[]; // 五特征原值，拆解展示用
     moveAtr: number; // 段幅度（倍波幅）
-    depth: number; // 分量分 0..1
-    stall: number;
-    confirm: number;
-    vol: number | null; // null = 无成交量数据
     barsAfter: number; // 极值之后已收盘 K 线根数
     extreme: number; // 谷底 / 峰顶价
     volRatio: number | null;
-    nearLevel: boolean; // 极值贴着信号监控口径的支撑/阻力（辅助证据，不参与合成）
-    triggered: boolean; // 信号监控的形态触发条件是否全过（不含时间窗口门控）
+    nearLevel: boolean; // 极值贴着信号监控口径的支撑/阻力（辅助证据）
+    triggered: boolean; // 后验 ≥ τ（监控触发线，不含时间窗口门控）
     confirmKind: string;
   }
   let tpOk = false;
@@ -1213,30 +1233,17 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
       }
       const moveAtr = Math.abs(startV - extV) / atrAbs;
       const barsAfter = seg.length - 1 - extI;
-      const depth = clamp((moveAtr - 0.8) / 1.7, 0, 1);
-      const stall = clamp(barsAfter / 3, 0, 1);
-      let confirm = 0;
-      let confirmKind = isBottom ? "现价仍压在谷底一带，尚无反弹确认" : "现价仍顶在峰顶一带，尚无回落确认";
       const strong = isBottom ? last.c > prev.h : last.c < prev.l;
       const priceConf = isBottom
         ? cur >= extV + 0.4 * atrAbs && last.c > last.o
         : cur <= extV - 0.4 * atrAbs && last.c < last.o;
-      const left25 = isBottom ? cur >= extV + 0.25 * atrAbs : cur <= extV - 0.25 * atrAbs;
-      const leftAny = isBottom ? cur > extV : cur < extV;
+      let confirmKind = isBottom ? "现价仍压在谷底一带，尚无反弹确认" : "现价仍顶在峰顶一带，尚无回落确认";
       if (strong) {
-        confirm = 1;
         confirmKind = isBottom ? "最近一根收盘高于前一根高点（强确认）" : "最近一根收盘低于前一根低点（强确认）";
       } else if (priceConf) {
-        confirm = 0.8;
         confirmKind = isBottom
           ? "现价已站上谷底 +0.4 倍波幅且最近一根收阳"
           : "现价已跌离峰顶 −0.4 倍波幅且最近一根收阴";
-      } else if (left25) {
-        confirm = 0.4;
-        confirmKind = isBottom ? "现价已离开谷底 ≥0.25 倍波幅（弱确认）" : "现价已离开峰顶 ≥0.25 倍波幅（弱确认）";
-      } else if (leftAny) {
-        confirm = 0.15;
-        confirmKind = isBottom ? "现价刚离开谷底（弱确认）" : "现价刚离开峰顶（弱确认）";
       }
       // 量能：确认根（最近已收盘 K 线）的量 ÷ 这一段（波段起点→极值，含两端）的平均量
       const segVols: number[] = [];
@@ -1246,17 +1253,7 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
       }
       const segAvg = segVols.length ? segVols.reduce((a, b) => a + b, 0) / segVols.length : null;
       const volRatio = segAvg !== null && segAvg > 0 && lastVol !== null ? lastVol / segAvg : null;
-      const vol = volRatio === null ? null : clamp(volRatio, 0, 1);
-      let wSum = 0.85;
-      let acc = depth * 0.3 + stall * 0.25 + confirm * 0.3;
-      if (vol !== null) {
-        acc += vol * 0.15;
-        wSum = 1;
-      }
-      let prob = acc / wSum;
-      if (moveAtr < 0.8) prob *= moveAtr / 0.8;
-      prob = clamp(prob, 0, 1);
-      // 辅助证据：极值是否贴着信号监控口径的支撑/阻力（此前 K 线的摆动低点/高点）
+      // 关键位距离（x5）：极值距此前摆动低点/高点极值的距离
       let level: number | null = null;
       const pool: number[] = [];
       prior.forEach((r) => pool.push(isBottom ? r.l : r.h));
@@ -1266,9 +1263,16 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
       });
       const nearLevel =
         level === null ? true : isBottom ? extV <= level + 0.35 * atrAbs : extV >= level - 0.35 * atrAbs;
-      const volOk = volRatio === null ? true : volRatio >= 1;
-      const triggered = moveAtr >= 0.8 && barsAfter >= 2 && (strong || priceConf) && volOk;
-      return { prob, moveAtr, depth, stall, confirm, vol, barsAfter, extreme: extV, volRatio, nearLevel, triggered, confirmKind };
+      const x3 = isBottom ? (last.c - last.o) / atrAbs : (last.o - last.c) / atrAbs;
+      const x5 = level === null ? null : Math.abs(extV - level) / atrAbs;
+      const features: (number | null)[] = [moveAtr, barsAfter, x3, volRatio, x5];
+      const runaway = isBottom
+        ? cur > extV + 1.2 * atrAbs || cur < extV - 0.5 * atrAbs
+        : cur < extV - 1.2 * atrAbs || cur > extV + 0.5 * atrAbs;
+      const candidate = moveAtr >= 0.5 && barsAfter <= 10 && !runaway;
+      const prob = candidate ? inflectionPosterior(features) : BAYES_PRIOR_PI;
+      const triggered = candidate && prob >= BAYES_TAU;
+      return { prob, candidate, features, moveAtr, barsAfter, extreme: extV, volRatio, nearLevel, triggered, confirmKind };
     };
     tpLong = mkSide(true);
     tpShort = mkSide(false);
@@ -1807,17 +1811,22 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
   const tpPct = (x: number): string => (x * 100).toFixed(0) + "%";
   const tpSideDesc = (t: TpSide, isBottom: boolean): string =>
     (isBottom ? "底部拐点（跌不动反弹，做多方向）" : "顶部拐点（涨不动回落，做空方向）") +
-    "概率 " +
+    "后验 " +
     tpPct(t.prob) +
-    "＝深度 " +
-    tpPct(t.depth) +
-    "×30%＋企稳 " +
-    tpPct(t.stall) +
-    "×25%＋确认 " +
-    tpPct(t.confirm) +
-    "×30%" +
-    (t.vol !== null ? "＋量能 " + tpPct(t.vol) + "×15%" : "＋量能无数据（不计此项、权重摊给其余三项）") +
-    (t.moveAtr < 0.8 ? "，再乘段幅度打折 " + t.moveAtr.toFixed(2) + "/0.8" : "") +
+    (t.candidate
+      ? "（五特征：段幅度 " +
+        t.moveAtr.toFixed(2) +
+        " ATR、极值后 " +
+        t.barsAfter +
+        " 根、确认根反向收 " +
+        ((t.features[2] as number) >= 0 ? "+" : "") +
+        (t.features[2] as number).toFixed(2) +
+        " ATR、量比 " +
+        (t.volRatio !== null ? t.volRatio.toFixed(2) : "无数据") +
+        "、距关键位 " +
+        (t.features[4] !== null ? (t.features[4] as number).toFixed(2) + " ATR" : "无关键位") +
+        "）"
+      : "（当前不构成候选段，后验按先验 " + tpPct(BAYES_PRIOR_PI) + " 计、无证据更新）") +
     "；明细：" +
     (isBottom ? "自波段高点回落 " : "自波段低点上涨 ") +
     t.moveAtr.toFixed(2) +
@@ -1830,19 +1839,22 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
     (isBottom ? "创新低" : "创新高") +
     "；确认：" +
     t.confirmKind +
-    (t.volRatio !== null ? "；确认根量比 " + t.volRatio.toFixed(2) + "（确认根成交量 ÷ 该段平均量）" : "；无成交量数据") +
     (t.nearLevel ? (isBottom ? "；谷底贴着信号监控口径的支撑（辅助证据）" : "；峰顶贴着信号监控口径的阻力（辅助证据）") : "");
   const tpNoteText =
     tpOk && tpLong && tpShort && tpFav
-      ? "与信号监控（敏感时间拐点监控）同一套口径：最近 20 根已收盘 15 分钟 K 线的形态＋成交量现算，只看趋势、不看你的挂单价与成本；信号监控只在敏感窗口内报警，本因子在分析时直接计入。" +
+      ? "贝叶斯 v1：与监控触发同一份信念——五特征朴素贝叶斯后验（先验 " +
+        tpPct(BAYES_PRIOR_PI) +
+        "，似然比由 45 天全回放分箱估计、Platt 校准；监控在后验 ≥ " +
+        BAYES_TAU +
+        " 时触发，本因子分析时现算、不等窗口）。" +
         tpSideDesc(tpLong, true) +
         "。" +
         tpSideDesc(tpShort, false) +
-        "。净信号＝反方向概率 − 本方向概率＝" +
+        "。净信号＝反方向后验 − 本方向后验＝" +
         (tpNet >= 0 ? "+" : "") +
         tpNet.toFixed(2) +
-        "，倍数＝1＋净信号×0.12，封顶 [0.90, 1.10]（权重与预测市场、言论层相当，不主导结果）" +
-        (tpFav.triggered ? "；本方向已满足信号监控的全部形态触发条件（段幅度 ≥0.8 倍波幅、极值后 ≥2 根企稳、确认成立、量能过线）" : "")
+        "，倍数＝1＋净信号×0.12，封顶 [0.90, 1.10]（不主导结果）" +
+        (tpFav.triggered ? "；本方向后验已过监控触发线 τ=" + BAYES_TAU : "")
       : "";
   /* ----- 盘口流动性（分析那一刻现拉的 Hyperliquid 订单簿 l2Book）-----
      看这一档的挂单价到止损价这一段里、顺方向的挂单有多厚：做多看这段里
@@ -1933,7 +1945,7 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
       {
         name: "信号监控拐点",
         mult: tpOk ? tpFactor : null,
-        value: tpOk && tpFav ? fmtMult(tpFactor) + "（本方向拐点概率 " + tpPct(tpFav.prob) + "）" : "无数据",
+        value: tpOk && tpFav ? fmtMult(tpFactor) + "（本方向拐点后验 " + tpPct(tpFav.prob) + "）" : "无数据",
         note: (tpOk ? tpNoteText : "这次没拉到足够的 15 分钟 K 线（需至少 14 根），拐点层无数据") + wNote("信号监控拐点", tpOk),
         counted: tpOk,
       },
@@ -2045,6 +2057,28 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
           wNote("盘口流动性", liq.counted),
         counted: liq.counted,
       },
+      (() => {
+        // 贝叶斯 v1 pStop 校准项：raw = 基础概率×波动修正×证据层总倍数
+        // （与下方 pStop 计算同口径），校准后 = sigmoid(logit(raw)+δ)。
+        const silentNow =
+          termFactor * prox * patFactor * tpFactor * liq.mult;
+        const raw = clamp(c.r.pBase * c.r.factor * silentNow, 0.01, 0.85);
+        const cal = calibratePStop(raw);
+        return {
+          name: "贝叶斯校准（" + ENGINE_VERSION + "）",
+          mult: raw > 0 ? cal / raw : null,
+          value: (raw * 100).toFixed(2) + "% → " + (cal * 100).toFixed(2) + "%",
+          note:
+            "pStop 校准偏移 δ=" +
+            PSTOP_DELTA.toFixed(3) +
+            "（后验 sd " +
+            PSTOP_DELTA_SD.toFixed(2) +
+            "，n=" +
+            PSTOP_DELTA_N +
+            " 笔已分胜负、先验 N(0,0.5²) 在线更新的批量等价）：旧系统预测约三成、实际约五成，系统性低估止损风险，校准把概率往真实水平拉；样本外 Brier 0.196 → 0.176。δ 随已分胜负样本在每周回测里继续更新",
+          counted: true,
+        };
+      })(),
     ];
   };
   candList.forEach((c) => {
@@ -2055,7 +2089,9 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
       return;
     }
     c.r.silent = termFactor * radarProx(c.entry) * patFactor * tpFactor * liqFor(c.entry, c.r.stop).mult;
-    c.r.pStop = clamp(c.r.pBase * c.r.factor * c.r.silent, 0.01, 0.85);
+    // 贝叶斯 v1 pStop 校准：sigmoid(logit(raw) + δ)，δ=0.475 修基础
+    // 先验低估（见 bayes.ts）；通知门①读校准后 pStop。
+    c.r.pStop = calibratePStop(clamp(c.r.pBase * c.r.factor * c.r.silent, 0.01, 0.85));
     c.r.expLoss = c.r.stopAmount * c.r.pStop;
   });
   const tradable = candList.filter((c) => c.r.valid);
@@ -2095,7 +2131,7 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
         mc.r.expLoss = mc.r.stopAmount;
       } else {
         mc.r.silent = termFactor * radarProx(mc.entry) * patFactor * tpFactor * liqFor(mc.entry, mc.r.stop).mult;
-        mc.r.pStop = clamp(mc.r.pBase * mc.r.factor * mc.r.silent, 0.01, 0.85);
+        mc.r.pStop = calibratePStop(clamp(mc.r.pBase * mc.r.factor * mc.r.silent, 0.01, 0.85));
         mc.r.expLoss = mc.r.stopAmount * mc.r.pStop;
       }
       manualCand = mc;
