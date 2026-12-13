@@ -40,9 +40,9 @@ from collections import OrderedDict
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
-BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-12')
+BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-13')
 SRC = BASE / 'events.md'
-OUT_V = BASE / 'infographic_20261212_v12.png'
+OUT_V = BASE / 'infographic_20261213_v13.png'
 OUT_C = BASE / 'infographic.png'
 REG = '/home/hatch/.fonts/static/NotoSansSC-Regular.otf'
 BOLD = '/home/hatch/.fonts/static/NotoSansSC-Bold.otf'
@@ -174,6 +174,8 @@ DIRECTIONS = [
     ('Costco', [('COST', '利多'), ('消费股', '利多')]),
     ('Colossus', [('电力股', '利多'), ('数据中心', '利多')]),
     ('罗素', [('美股', '利多')]),
+    ('纳斯达克 100', [('美股', '中性'), ('AI股', '利多')]),
+    ('拨款到期', [('美股', '利多'), ('2Y', '利多')]),
 ]
 
 # Expected (not yet published) direction, one-to-one onto assets, based on
@@ -259,6 +261,21 @@ DIRECTIONS = [
 # powers vote 213-208 on 12-10, Eisenkot government approved 58-50
 # ousting Netanyahu, Araghchi mediator proposal incl. Hormuz reopening
 # executable in two days) -> expected oil/gold flipped to bearish.
+# 2026-12-13 round (Sun, window unchanged 12-07 ~ 12-18; rolls Mon):
+# Nasdaq-100 list published 12-11 after close (adds ANT/GM/HLT/KMB/MDLN,
+# removes ALNY/CRWV/DXCM/MCHP/ODFL, effective 12-21) -> stocks neutral,
+# AI bullish (ANT forced buying, CRWV exit offsets). Funding: Senate
+# 82-14 final passage 12-11 evening, Trump signed 12-12, shutdown averted,
+# CR to 2027-03-19 -> bullish. New rows: G20 Miami summit 12-14~15 +
+# Trump-Xi (trade truce expires 2027-01-10, no joint declaration expected
+# -> neutral); Bowman Senate testimony 12-15 10:00 ET + Yale speech
+# 12-16 09:00 ET (first post-hike Fed voices -> neutral / 2Y bearish);
+# Accenture Q1 FY27 12-17 premarket (cons EPS ~$3.90-3.94, rev ~$19.35bn
+# -> neutral). PPI cons -0.1% MoM, retail cons 0.0% added. Iran 12-13:
+# Brent settled 12-11 $84.77 (-6%, Aug low; alt print $83.04), WTI
+# $77.20; IRGC claims supertanker mine fire in southern Hormuz
+# (unverified); FT: Iran widening attacks on Gulf exports; IEA cut 2027
+# surplus outlook -> expected oil/gold stays bearish.
 EXPECTED_DIRECTIONS = [
     ('PJM 2029/30', [('电力股', '利多'), ('数据中心', '利空')]),
     ('Warren', [('NVDA', '中性'), ('AI股', '中性')]),
@@ -275,13 +292,15 @@ EXPECTED_DIRECTIONS = [
     ('四巫日', [('美股', '中性')]),
     ('Oracle', [('ORCL', '中性'), ('AI股', '中性')]),
     ('密歇根', [('美股', '利多'), ('消费股', '利多')]),
-    ('纳斯达克 100', [('美股', '中性'), ('AI股', '利多')]),
-    ('拨款到期', [('美股', '利多'), ('2Y', '利多')]),
     ('Cook', [('美股', '利空'), ('2Y', '利空')]),
     ('英国央行', [('英镑', '利多'), ('美股', '利空')]),
     ('Deribit', [('BTC', '利多'), ('ETH', '利多')]),
     ('美-伊', [('油价', '利空'), ('黄金', '利空')]),
     ('美俄乌', [('油价', '利空'), ('黄金', '利空')]),
+    ('G20', [('美股', '中性'), ('人民币', '中性')]),
+    ('Bowman 参议院', [('美股', '中性'), ('2Y', '中性')]),
+    ('Bowman 货币', [('美股', '中性'), ('2Y', '利空')]),
+    ('Accenture', [('ACN', '中性'), ('AI股', '中性')]),
 ]
 
 def norm(s):
@@ -367,7 +386,7 @@ FONTS = {'cell': f_cell, 'dir': f_dir, 'exp': f_exp}
 y = MARGIN
 # M3 大标题层级：标题直接落在 surface 上，不套面板（与雷达 v11 一致）
 d.text((MARGIN + 18, y + 14), '投研终端｜事件日历', font=f_title, fill=TEXT)
-d.text((MARGIN + 18, y + 104), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-12 07:46  ｜  窗口：2026-12-07 ~ 2026-12-18  ｜  日期与时间均为北京时间',
+d.text((MARGIN + 18, y + 104), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-13 07:46  ｜  窗口：2026-12-07 ~ 2026-12-18  ｜  日期与时间均为北京时间',
        font=f_sub, fill=MUTED)
 y += TITLE_H + 24
 # column header band: left edge MARGIN+18, right W-MARGIN-6（色带左右留边，防盖边）
