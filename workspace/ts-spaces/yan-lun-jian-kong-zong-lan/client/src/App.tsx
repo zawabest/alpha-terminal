@@ -93,12 +93,12 @@ function Roster({
 }) {
   return (
     <div
-      className="border border-[var(--border)] bg-[var(--surface)] px-4"
+      className="border border-[var(--border)] bg-[var(--surface)] px-4 shadow-[var(--card-shadow)]"
       style={{ borderRadius: "var(--radius)" }}
     >
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 py-3">
         <StatusDot status={trumpStatus} />
-        <p className="text-base font-bold text-[var(--text)]">
+        <p className="text-base font-semibold text-[var(--text)]">
           Donald Trump（川普）
         </p>
         <p className="ml-auto text-right text-sm text-[var(--dim)]">
@@ -112,7 +112,7 @@ function Roster({
             className="flex flex-wrap items-center gap-x-2.5 gap-y-1 py-3"
           >
             <StatusDot status={governorStatus(g.statusKey)} />
-            <p className="text-base font-bold text-[var(--text)]">{g.name}</p>
+            <p className="text-base font-semibold text-[var(--text)]">{g.name}</p>
             <p className="ml-auto text-right text-sm text-[var(--dim)]">
               {g.state} · {g.handle} · AI / 数据中心表态
             </p>
@@ -132,9 +132,9 @@ function EntryBlock({
 }) {
   const meta = MONITOR_META[monitor];
   return (
-    <div>
+    <div className="py-4 first:pt-1 last:pb-0">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span className="font-mono text-base font-medium text-[var(--accent)]">
+        <span className="font-mono text-base font-semibold text-[var(--accent)]">
           {entry.timeText}
         </span>
         {entry.governor && (
@@ -143,11 +143,11 @@ function EntryBlock({
           </span>
         )}
       </div>
-      <p className="mt-2 text-base font-medium text-[var(--dim)]">核心意思</p>
+      <p className="mt-3 text-sm font-medium text-[var(--dim)]">核心意思</p>
       <p className="mt-0.5 text-lg leading-relaxed text-[var(--text)]">
         {entry.coreMeaning}
       </p>
-      <p className="mt-3 text-base font-medium text-[var(--dim)]">
+      <p className="mt-3.5 text-sm font-medium text-[var(--dim)]">
         {meta.impactLabel}
       </p>
       <p className="mt-0.5 text-lg leading-relaxed text-[var(--text)]">
@@ -162,7 +162,7 @@ function AlertCard({ alert }: { alert: Alert }) {
   return (
     <article
       aria-label={`${meta.name}提醒（${fmtDateTime(alert.occurredAt)}）`}
-      className="border border-[var(--border)] bg-[var(--surface)] p-4"
+      className="border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--card-shadow)] sm:p-5"
       style={{ borderRadius: "var(--radius)" }}
     >
       <div className="flex items-baseline gap-2">
@@ -174,7 +174,7 @@ function AlertCard({ alert }: { alert: Alert }) {
         </span>
       </div>
       {alert.entries.length > 0 ? (
-        <div className="mt-3 flex flex-col gap-5">
+        <div className="mt-3 flex flex-col divide-y divide-[var(--border)]">
           {alert.entries.map((entry, i) => (
             <EntryBlock key={i} monitor={alert.monitor} entry={entry} />
           ))}
@@ -223,7 +223,7 @@ export function App() {
               type="button"
               aria-label="重试读取总览"
               onClick={() => void overview.refetch()}
-              className="mt-3 border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-base"
+              className="mt-3 min-h-11 border border-[var(--border)] bg-[var(--surface)] px-5 py-1.5 text-base font-medium active:opacity-70"
               style={{ borderRadius: "var(--radius)" }}
             >
               重试
@@ -236,7 +236,7 @@ export function App() {
             <Roster trumpStatus={trumpStatus} governorStatus={governorStatus} />
 
             {alerts.length > 0 ? (
-              <div className="mt-3 flex flex-col gap-3">
+              <div className="mt-3.5 flex flex-col gap-3.5">
                 {alerts.map((a) => (
                   <AlertCard key={a.id} alert={a} />
                 ))}

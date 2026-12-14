@@ -11,9 +11,12 @@
       （logit P(H|x) = logit(π) + Σ log LR_i(x_i)，再过 Platt 校准），
       取代旧的深度/企稳/确认/量能加权合成（30/25/30/15 拍分）。
    2. pStop 校准：pStop' = sigmoid(logit(pStop) + δ)，δ 后验众数
-      0.475（先验 N(0,0.5²)、n=39 笔已分胜负、后验 sd 0.291），修
-      「预测约三成、实际约五成」的基础先验偏差；样本外 Brier
-      0.196 → 0.176。两道通知门不变，门①读校准后 pStop。
+      0.848（先验 N(0,0.5²)、n=153 笔已分胜负、时间衰减半衰期
+      14 天加权、后验 sd 0.190，2026-12-13 全候选回测选优：对半
+      切样本外 Brier 现行 δ=0.475 为 0.202、新 δ 为 0.200，40/50/
+      60/70% 四个切分均为最优；全样本预测均值 47.3% vs 实际止损
+      率 50.2%，原 δ 预测均值仅 40.2%），修「预测约三成、实际约
+      五成」的基础先验偏差。两道通知门不变，门①读校准后 pStop。
    3. 状态图标：HMM 状态后验递推（转移/发射由 EM 估计，对角
       0.80–0.91 = 状态黏性）+ 迟滞带宽 0.15 显示，取代无记忆分类；
       V/倒V 图标直接挂钩拐点后验 ≥ τ，与监控触发同一份信念。
@@ -68,9 +71,9 @@ export function inflectionPosterior(x: (number | null)[]): number {
 }
 
 /* pStop 校准偏移 δ（贝叶斯 v1）：见文件头。 */
-export const PSTOP_DELTA = 0.475038;
-export const PSTOP_DELTA_SD = 0.291381;
-export const PSTOP_DELTA_N = 39;
+export const PSTOP_DELTA = 0.847996;
+export const PSTOP_DELTA_SD = 0.190259;
+export const PSTOP_DELTA_N = 153;
 
 /** 校准后 pStop：sigmoid(logit(raw) + δ)，再钳到 [0.01, 0.85]（原上下限不变）。 */
 export function calibratePStop(raw: number): number {

@@ -40,9 +40,9 @@ from collections import OrderedDict
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
-BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-13')
+BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-14')
 SRC = BASE / 'events.md'
-OUT_V = BASE / 'infographic_20261213_v13.png'
+OUT_V = BASE / 'infographic_20261214_v14.png'
 OUT_C = BASE / 'infographic.png'
 REG = '/home/hatch/.fonts/static/NotoSansSC-Regular.otf'
 BOLD = '/home/hatch/.fonts/static/NotoSansSC-Bold.otf'
@@ -276,8 +276,30 @@ DIRECTIONS = [
 # $77.20; IRGC claims supertanker mine fire in southern Hormuz
 # (unverified); FT: Iran widening attacks on Gulf exports; IEA cut 2027
 # surplus outlook -> expected oil/gold stays bearish.
+# 2026-12-14 round (Mon, window rolls to 12-14 ~ 12-25): prior week
+# (12-07~12-12, all published) dropped; no published rows remain.
+# Updates: G20 Xi arrived Miami 12-13, Trump-Xi dinner ET 12-15 evening,
+# White House downplaying breakthrough; LPSC injunction hearing set for
+# the morning of the 12-16 vote + Sierra Club BAAJA motion 12-10.
+# New tail rows: PJM bidding close (ET 12-15) + results (ET 12-22 after
+# 16:00, cap $337.83, likely 4th cap clearing -> power bullish, data
+# center bearish); PUCT reviews ERCOT Batch Zero 12-17; Nasdaq-100 +
+# S&P 500 rebalance effective pre-open 12-21 (ANT in, CRWV out, passive
+# buying concentrated 12-18 close -> neutral on the day); Starship
+# Flight 16 NET ET 12-20, window 12-20~23, unconfirmed -> neutral;
+# Conference Board confidence 12-22 (Nov 103.3, +11.4 -> neutral);
+# 20Y reopening auction ET 12-22 (size announced 12-17 -> bonds
+# bearish); Nov PCE + Q3 GDP third estimate 12-23 (core PCE Oct 3.3%
+# YoY, Nov core MoM exp ~+0.2%, GDP 2nd est +4.3% -> hawkish, bearish);
+# Christmas Eve early close ET 12-24 13:00 + Christmas closed 12-25;
+# Deribit quarterly expiry 12-25 (BTC OI ~$9.8bn Deribit, max pain
+# $64k vs spot ~$47.9k; ETH ~$1.2bn, max pain $1900 -> pin bias
+# bullish). Iran 12-14: IRGC claims 5 tankers hit mines Sun (3+2,
+# unverified), Brent Fri settle $84.77 (-6%) not yet pricing weekend
+# claims -> expected oil/gold stays bearish.
 EXPECTED_DIRECTIONS = [
-    ('PJM 2029/30', [('电力股', '利多'), ('数据中心', '利空')]),
+    ('PJM 2029/30 容量拍卖竞价截止', [('电力股', '利多'), ('数据中心', '利空')]),
+    ('PJM 2029/30 容量拍卖结果公布', [('电力股', '利多'), ('数据中心', '利空')]),
     ('Warren', [('NVDA', '中性'), ('AI股', '中性')]),
     ('PPI', [('美股', '利空'), ('2Y', '利空')]),
     ('Anthropic', [('AI股', '利空'), ('美股', '利空')]),
@@ -294,13 +316,22 @@ EXPECTED_DIRECTIONS = [
     ('密歇根', [('美股', '利多'), ('消费股', '利多')]),
     ('Cook', [('美股', '利空'), ('2Y', '利空')]),
     ('英国央行', [('英镑', '利多'), ('美股', '利空')]),
-    ('Deribit', [('BTC', '利多'), ('ETH', '利多')]),
+    ('周度期权到期', [('BTC', '利多'), ('ETH', '利多')]),
+    ('季度期权到期', [('BTC', '利多'), ('ETH', '利多')]),
     ('美-伊', [('油价', '利空'), ('黄金', '利空')]),
     ('美俄乌', [('油价', '利空'), ('黄金', '利空')]),
     ('G20', [('美股', '中性'), ('人民币', '中性')]),
     ('Bowman 参议院', [('美股', '中性'), ('2Y', '中性')]),
     ('Bowman 货币', [('美股', '中性'), ('2Y', '利空')]),
     ('Accenture', [('ACN', '中性'), ('AI股', '中性')]),
+    ('PUCT', [('电力股', '利多'), ('数据中心', '利多')]),
+    ('指数调仓生效', [('美股', '中性'), ('AI股', '中性')]),
+    ('Starship', [('SPCX', '中性'), ('美股', '中性')]),
+    ('谘商会', [('美股', '中性'), ('消费股', '中性')]),
+    ('20 年期国债', [('美债', '利空'), ('美股', '中性')]),
+    ('PCE', [('美股', '利空'), ('2Y', '利空')]),
+    ('提前收盘', [('美股', '中性')]),
+    ('圣诞节休市', [('美股', '中性')]),
 ]
 
 def norm(s):
@@ -386,7 +417,7 @@ FONTS = {'cell': f_cell, 'dir': f_dir, 'exp': f_exp}
 y = MARGIN
 # M3 大标题层级：标题直接落在 surface 上，不套面板（与雷达 v11 一致）
 d.text((MARGIN + 18, y + 14), '投研终端｜事件日历', font=f_title, fill=TEXT)
-d.text((MARGIN + 18, y + 104), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-13 07:46  ｜  窗口：2026-12-07 ~ 2026-12-18  ｜  日期与时间均为北京时间',
+d.text((MARGIN + 18, y + 104), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-14 07:46  ｜  窗口：2026-12-14 ~ 2026-12-25  ｜  日期与时间均为北京时间',
        font=f_sub, fill=MUTED)
 y += TITLE_H + 24
 # column header band: left edge MARGIN+18, right W-MARGIN-6（色带左右留边，防盖边）

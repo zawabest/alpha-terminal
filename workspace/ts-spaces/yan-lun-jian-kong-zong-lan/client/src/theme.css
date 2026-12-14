@@ -17,22 +17,24 @@
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
-/* This page deliberately follows the monitors' own infographic identity —
-   the deep-navy terminal style the user定版 for TRUMP/GOV alerts
-   (#090F1B base, #152137 panels) — in both system modes. */
+/* 与控制台同一套配色（2026-12-04 用户定版）：浅色为默认（暖灰底
+   #f3f4f1、白卡、金色点缀），深色跟随系统（近黑底 #0b0d0c），
+   不再用此前的蓝调深蓝配色。 */
 :root {
-  color-scheme: dark;
-  --bg: #090f1b;
-  --surface: #152137;
-  --surface-2: #101a2e;
-  --text: #e8eef7;
-  --dim: #8fa3bf;
-  --border: #24365a;
-  --accent: #5b9bff;
-  --trump: #ff5a4e;
-  --gov: #5b9bff;
-  --ok: #3ecf8e;
-  --radius: 10px;
+  color-scheme: light dark;
+  --bg: #f3f4f1;
+  --surface: #ffffff;
+  --surface-2: #eef0ea;
+  --text: #171a16;
+  --dim: #6b7268;
+  --border: #dcded4;
+  --accent: #b97e10;
+  --on-accent: #171a16;
+  --trump: #d92d20;
+  --gov: #b97e10;
+  --ok: #0d8a5f;
+  --radius: 16px;
+  --card-shadow: 0 1px 2px rgb(23 26 22 / 0.05), 0 8px 24px rgb(23 26 22 / 0.04);
   --space-surface: var(--surface);
   --space-surface-alt: var(--surface-2);
   --space-muted: var(--dim);
@@ -40,11 +42,29 @@
   --space-accent: var(--accent);
 }
 
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b0d0c;
+    --surface: #141714;
+    --surface-2: #1b1e1a;
+    --text: #eceee9;
+    --dim: #9aa294;
+    --border: #262a24;
+    --accent: #f0b90b;
+    --on-accent: #171a16;
+    --trump: #f6465d;
+    --gov: #f0b90b;
+    --ok: #2ebd85;
+    --card-shadow: none;
+  }
+}
+
 @layer base {
   body {
     font-family:
-      "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui,
-      sans-serif;
+      -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+      system-ui, sans-serif;
     background: var(--bg);
+    -webkit-font-smoothing: antialiased;
   }
 }

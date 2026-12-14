@@ -182,9 +182,17 @@
     "hysteresis_band": 0.15
   },
   "pstop_delta": {
-    "delta": 0.47503772366074876,
-    "post_sd": 0.29138141078403734,
-    "n": 39
+    "delta": 0.8479962426705688,
+    "post_sd": 0.1902594861819435,
+    "n": 153,
+    "refit_at_bj": "2026-12-13 22:06",
+    "method": "MAP prior N(0,0.5^2), decay-weighted half-life 14d, all resolved checks",
+    "oos_brier": "0.2022 (old delta 0.475) -> 0.1998 (new), half split; best at 40/50/60/70% splits",
+    "prev": {
+      "delta": 0.47503772366074876,
+      "post_sd": 0.29138141078403734,
+      "n": 39
+    }
   },
   "factor_beta_priors": {
     "K 线形态（《日本蜡烛图技术》）": {

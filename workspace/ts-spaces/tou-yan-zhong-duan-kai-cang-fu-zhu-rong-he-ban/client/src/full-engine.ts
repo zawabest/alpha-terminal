@@ -2075,7 +2075,7 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
             PSTOP_DELTA_SD.toFixed(2) +
             "，n=" +
             PSTOP_DELTA_N +
-            " 笔已分胜负、先验 N(0,0.5²) 在线更新的批量等价）：旧系统预测约三成、实际约五成，系统性低估止损风险，校准把概率往真实水平拉；样本外 Brier 0.196 → 0.176。δ 随已分胜负样本在每周回测里继续更新",
+            " 笔已分胜负、先验 N(0,0.5²) 在线更新的批量等价）：旧系统预测约三成、实际约五成，系统性低估止损风险，校准把概率往真实水平拉；2026-12-13 用 153 笔已分胜负重拟合，样本外 Brier 0.202 → 0.200，全样本预测均值 47% vs 实际 50%。δ 随已分胜负样本在每周回测里继续更新",
           counted: true,
         };
       })(),
@@ -2089,7 +2089,7 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
       return;
     }
     c.r.silent = termFactor * radarProx(c.entry) * patFactor * tpFactor * liqFor(c.entry, c.r.stop).mult;
-    // 贝叶斯 v1 pStop 校准：sigmoid(logit(raw) + δ)，δ=0.475 修基础
+    // 贝叶斯 v1 pStop 校准：sigmoid(logit(raw) + δ)，δ=0.848 修基础
     // 先验低估（见 bayes.ts）；通知门①读校准后 pStop。
     c.r.pStop = calibratePStop(clamp(c.r.pBase * c.r.factor * c.r.silent, 0.01, 0.85));
     c.r.expLoss = c.r.stopAmount * c.r.pStop;
