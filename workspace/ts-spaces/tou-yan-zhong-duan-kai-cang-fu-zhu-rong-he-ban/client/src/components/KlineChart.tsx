@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { fetchCandlesAround, fmtPrice, type Candle } from "../engine";
+import { api } from "../api";
 import { parseAna } from "../ana";
 import { fmtTimeBJ } from "../format";
 import type { Check, Watch } from "../types";
@@ -99,10 +100,15 @@ function CandleChart({
   startAt = null,
   fillAt = null,
   fillPick = null,
+  loadCandles,
 }: {
   symbol: string;
   anchorAt: number;
   live?: boolean;
+  /* 自定义取数（监控卡图走服务端代拉 fetchMonitorCandles，与现价/
+     支撑阻力同一数据源；手机直连 Hyperliquid 不通）。不传时按原口径
+     客户端直拉 fetchCandlesAround（盯盘/提醒图不变）。 */
+  loadCandles?: () => Promise<Candle[]>;
   headingPrefix: string;
   lines: ChartLine[];
   rangeExtra?: (number | null)[];
@@ -144,7 +150,7 @@ function CandleChart({
       const end = live
         ? Math.max(anchorAt + 30 * 60000, Date.now())
         : anchorAt + 30 * 60000;
-      fetchCandlesAround(symbol, end)
+      (loadCandles ? loadCandles() : fetchCandlesAround(symbol, end))
         .then((rows) => {
           if (cancelled) return;
           const sane = rows.filter((r) => r.c > 0 && r.h >= r.l && r.l > 0);
@@ -181,7 +187,7 @@ function CandleChart({
       cancelled = true;
       clearInterval(t);
     };
-  }, [symbol, anchorAt, live, visibleCandles]);
+  }, [symbol, anchorAt, live, visibleCandles, loadCandles]);
 
   if (failed) {
     return (
@@ -550,6 +556,56 @@ export function KlineChart({
       visibleCandles={48}
       glowLast
       startAt={c.createdAt}
+    />
+  );
+}
+
+/* 正在监控卡详情里的 K 线图（2026-12-15 用户令）：与盯盘图同一套
+   口径——15 分钟、最后 24 根约 6 小时、成交量同范围、最新一根呼吸
+   光晕、价格标签贴图右边缘；live 恒开，详情打开时拉最新 K 线、开着
+   每 30 秒重拉，详情关闭即卸载、刷新随之停止（与最近提醒详情同
+   口径）。K 线走服务端代拉 fetchMonitorCandles，与现价/支撑阻力
+   同一数据源（手机直连 Hyperliquid 不通，客户端直拉图会拉不到）。
+   图上只标当前支撑、阻力两条线，数值由调用方传入、与卡片详情文字
+   同一份（fetchLivePrices 随现价同源推导的那份），某一侧为 null
+   时那条线不画，绝不回退布防快照旧值。等待窗口的监控卡不渲染本
+   组件、不因图拉数据。 */
+export function MonitorKlineChart({
+  symbol,
+  anchorAt,
+  support,
+  resistance,
+}: {
+  symbol: string;
+  anchorAt: number;
+  support: number | null;
+  resistance: number | null;
+}) {
+  const loadCandles = useCallback(async (): Promise<Candle[]> => {
+    const res = await api.fetchMonitorCandles({ symbol });
+    return res.candles.map((r) => ({
+      ct: r.ct,
+      o: r.o,
+      h: r.h,
+      l: r.l,
+      c: r.c,
+      v: r.v ?? undefined,
+    }));
+  }, [symbol]);
+  return (
+    <CandleChart
+      symbol={symbol}
+      anchorAt={anchorAt}
+      live
+      loadCandles={loadCandles}
+      headingPrefix="15 分钟 K 线"
+      lines={[
+        { value: support, color: "var(--good)", label: "支撑" },
+        { value: resistance, color: "var(--bad)", label: "阻力" },
+      ]}
+      ariaLabel={`${symbol} 的 15 分钟 K 线图，标有当前支撑与阻力`}
+      visibleCandles={24}
+      glowLast
     />
   );
 }

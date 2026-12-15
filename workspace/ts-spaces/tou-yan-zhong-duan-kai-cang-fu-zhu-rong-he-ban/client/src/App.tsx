@@ -147,6 +147,15 @@ export function App() {
   /* 贝叶斯 v1 拐点图标：当前候选段后验 ≥ τ 的方向（服务端随趋势后验
      同一次带回），后验跌回 τ 以下即消失，不拿历史判定冒充当前状态。 */
   const [turnBySymbol, setTurnBySymbol] = useState<Record<string, SignalKind>>({});
+  /* 正在监控卡的当前支撑/阻力（2026-12-15 用户令）：服务端
+     fetchLivePrices 随现价同一次响应带回、按自动分析口径现推导
+     （最近约 20 根已收盘 15 分钟 K 线，现价下方最低点/上方最高点），
+     卡片详情文字与 K 线图两条线共用这一份。取不到为 null 显示
+     「—」，绝不回退布防快照；等待窗口的标的不进取数集合。 */
+  const [levelsBySymbol, setLevelsBySymbol] = useState<
+    Record<string, { support: number | null; resistance: number | null }>
+  >({});
+  const levelSymbolsKeyRef = useRef<string>("");
   const trendHoldRef = useRef<Record<string, TrendHold>>({});
   const trendFetchRef = useRef<Record<string, number>>({});
   /* priceLoadRef 指向当前价格 effect 的 load（标的集合变了跟着换），
@@ -412,6 +421,13 @@ export function App() {
       ].join(","),
     [inWindowMonitors, watches],
   );
+  /* 支撑/阻力取数集合：只含正在监控（在窗口内）的标的，随现价每
+     30 秒同一次 fetchLivePrices 推导刷新；等待窗口的监控不进集合、
+     不拉数据，盯盘单不走这条（盯盘卡关键位是建单快照、不动）。 */
+  const levelSymbolsKey = useMemo(
+    () => [...new Set(inWindowMonitors.map((m) => m.symbol))].join(","),
+    [inWindowMonitors],
+  );
 
   useEffect(() => {
     const t = setInterval(() => setNowTick(new Date()), 30000);
@@ -632,7 +648,14 @@ export function App() {
   useEffect(() => {
     const symbols = priceSymbolsKey === "" ? [] : priceSymbolsKey.split(",");
     const trendSymbols = trendSymbolsKey === "" ? [] : trendSymbolsKey.split(",");
-    if (!symbols.length && !trendSymbols.length) return;
+    const levelSymbols = levelSymbolsKey === "" ? [] : levelSymbolsKey.split(",");
+    /* 正在监控集合变了（窗口开/关、监控增减）：先清掉旧的支撑/阻力，
+       新一轮推导回来前显示「—」，不拿上一段窗口的值冒充当前值。 */
+    if (levelSymbolsKeyRef.current !== levelSymbolsKey) {
+      levelSymbolsKeyRef.current = levelSymbolsKey;
+      setLevelsBySymbol({});
+    }
+    if (!symbols.length && !trendSymbols.length && !levelSymbols.length) return;
     let cancelled = false;
     const load = async () => {
       if (priceLoadInFlightRef.current) return;
@@ -656,12 +679,22 @@ export function App() {
            拿不到的标的价格返回 null、不写价——从没成功过的卡片如实
            显示「—」、图标也不出现，不回退布防价。 */
         const res = await api
-          .fetchLivePrices({ symbols, trendSymbols: dueTrendSymbols })
+          .fetchLivePrices({ symbols, trendSymbols: dueTrendSymbols, levelSymbols })
           .catch(() => null);
         if (cancelled || !res) {
           for (const sym of dueTrendSymbols) {
             if (trendFetchRef.current[sym] === fetchStartedAt)
               trendFetchRef.current[sym] = 0;
+          }
+          /* 本轮没拉到：支撑/阻力清成 null 显示「—」，不保留旧值
+             冒充当前值（现价保留上次数字的既有口径不动）。 */
+          if (!cancelled && levelSymbols.length) {
+            setLevelsBySymbol((prev) => {
+              const next = { ...prev };
+              for (const sym of levelSymbols)
+                next[sym] = { support: null, resistance: null };
+              return next;
+            });
           }
           return;
         }
@@ -673,6 +706,17 @@ export function App() {
           }
           return next;
         });
+        /* 支撑/阻力与现价同一轮落地：服务端按本次现价现推导的值整份
+           覆盖，null 就显示「—」，绝不保留旧值或回退布防快照。 */
+        if (levelSymbols.length) {
+          setLevelsBySymbol((prev) => {
+            const next = { ...prev };
+            for (const sym of levelSymbols) {
+              next[sym] = res.levels[sym] ?? { support: null, resistance: null };
+            }
+            return next;
+          });
+        }
         /* 趋势图标与价格同一轮落地：服务端回的判定先过 nextTrendHold
            迟滞（新状态后验领先当前显示 ≥0.15 才切换）再写 trendBySymbol；
            本轮没判出的标的保留上次图标、不拿现价顶替，并释放 60 秒
@@ -719,7 +763,7 @@ export function App() {
       cancelled = true;
       clearInterval(t);
     };
-  }, [priceSymbolsKey, trendSymbolsKey]);
+  }, [priceSymbolsKey, trendSymbolsKey, levelSymbolsKey]);
 
   /* 页面回前台立刻补拉一轮现价：手机上页面切到后台 / 息屏时，浏览器的
      定时器会被系统挂起，30 秒刷新实际就停了；回前台后若干等下一轮
@@ -1419,6 +1463,7 @@ export function App() {
                 key={m.id}
                 m={m}
                 price={prices[m.symbol] ?? null}
+                levels={levelsBySymbol[m.symbol] ?? null}
                 trend={trendBySymbol[m.symbol] ?? null}
                 signal={turnBySymbol[m.symbol] ?? null}
                 inWindow
@@ -1455,6 +1500,7 @@ export function App() {
                 key={m.id}
                 m={m}
                 price={null}
+                levels={null}
                 trend={null}
                 signal={null}
                 inWindow={false}

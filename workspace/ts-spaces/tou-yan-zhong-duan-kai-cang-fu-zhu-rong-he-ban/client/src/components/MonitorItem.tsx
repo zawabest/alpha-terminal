@@ -6,18 +6,21 @@ import { RR_LEVELS, THRESHOLD_LEVELS, rrLevelOf, thresholdLevelOf, type RrLevel 
 import { blockedReason } from "./checks";
 import { ProgressBar } from "./shared";
 import { SignalIcon, TrendIcon, type SignalKind, type TrendKind } from "../icons";
+import { MonitorKlineChart } from "./KlineChart";
 import type { Check, Monitor } from "../types";
 
 /* 一笔监控（同一标的可以有多笔，各笔独立）：标题行只显标的、现价、
    价格旁的趋势/反弹小图标与关闭按钮——不带任何注释小字（模式、开始
    时间、同步中、价格未更新之类一律不显示，用户定版）；同标的多笔靠
    各自详情里的参数/进度区分，关闭按钮的无障碍名仍带开始时间。详情
-   （支撑/阻力、自动分析参数、进度、本笔生效窗口）默认折叠，点「展开
-   详情」才看。只有「关闭」一个按钮：点关闭即停止并移除自己这一笔
+   （支撑/阻力、K 线图、自动分析参数、进度、本笔生效窗口）默认折叠，
+   点「展开详情」才看；支撑/阻力与 K 线图只在正在监控（在窗口内）时
+   显示，等待窗口不显示、也不拉数据。只有「关闭」一个按钮：点关闭即停止并移除自己这一笔
    （按 id），其他同标的笔继续跑。 */
 export function MonitorItem({
   m,
   price,
+  levels,
   trend,
   signal,
   inWindow,
@@ -36,6 +39,12 @@ export function MonitorItem({
 }: {
   m: Monitor;
   price: number | null;
+  /* 当前支撑/阻力：服务端 fetchLivePrices 随现价同源推导（最近约
+     20 根已收盘 15 分钟 K 线，现价下方最低点/上方最高点），与详情
+     K 线图上两条线同一份数值。取不到为 null、显示「—」，绝不回退
+     布防快照 m.support/m.resistance（2026-12-15 用户令）。等待窗口
+     时传 null 且整行与 K 线图都不显示、不拉数据。 */
+  levels: { support: number | null; resistance: number | null } | null;
   trend: TrendKind | null;
   signal: SignalKind | null;
   /* 本笔止损敏感度的保存（按 monitorId 只改这一笔，传档位对应的阈值
@@ -153,11 +162,32 @@ export function MonitorItem({
       </button>
       {open && (
         <div className="mt-2">
-          <p className="text-sm text-[var(--dim)]">
-            支撑 <span className="font-mono text-[var(--good)]">{fmtPrice(m.support)}</span>
-            {" · "}
-            阻力 <span className="font-mono text-[var(--bad)]">{fmtPrice(m.resistance)}</span>
-          </p>
+          {inWindow && (
+            <>
+              <p className="text-sm text-[var(--dim)]">
+                支撑{" "}
+                <span className="font-mono text-[var(--good)]">
+                  {fmtPrice(levels?.support ?? null)}
+                </span>
+                {" · "}
+                阻力{" "}
+                <span className="font-mono text-[var(--bad)]">
+                  {fmtPrice(levels?.resistance ?? null)}
+                </span>
+              </p>
+              {/* K 线图紧跟支撑/阻力行下方：15m、24 根约 6 小时，图上
+                  支撑/阻力两条线与上一行同一份数值；详情打开才挂载
+                  拉图、开着每 30 秒刷新，关闭详情即卸载停刷。 */}
+              <div className="mt-2">
+                <MonitorKlineChart
+                  symbol={m.symbol}
+                  anchorAt={m.startedAt}
+                  support={levels?.support ?? null}
+                  resistance={levels?.resistance ?? null}
+                />
+              </div>
+            </>
+          )}
           <p className="mt-1 font-mono text-xs text-[var(--dim)]">
             自动分析参数：投入 {m.margin} USDC · 杠杆 {m.lev}x · 最多亏 {m.maxLoss} USDC ·
             费率 {m.feePct !== null ? `${m.feePct}%` : "触发时现拉"} · 观察 {m.holdC} 根

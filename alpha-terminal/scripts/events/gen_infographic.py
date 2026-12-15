@@ -40,9 +40,9 @@ from collections import OrderedDict
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
-BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-14')
+BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-15')
 SRC = BASE / 'events.md'
-OUT_V = BASE / 'infographic_20261214_v14.png'
+OUT_V = BASE / 'infographic_20261215_v15.png'
 OUT_C = BASE / 'infographic.png'
 REG = '/home/hatch/.fonts/static/NotoSansSC-Regular.otf'
 BOLD = '/home/hatch/.fonts/static/NotoSansSC-Bold.otf'
@@ -176,6 +176,9 @@ DIRECTIONS = [
     ('罗素', [('美股', '利多')]),
     ('纳斯达克 100', [('美股', '中性'), ('AI股', '利多')]),
     ('拨款到期', [('美股', '利多'), ('2Y', '利多')]),
+    ('Warren', [('NVDA', '利空'), ('AI股', '利空')]),
+    ('Oracle', [('ORCL', '利多'), ('AI股', '利多')]),
+    ('Cook', [('美股', '利空'), ('2Y', '利空')]),
 ]
 
 # Expected (not yet published) direction, one-to-one onto assets, based on
@@ -297,10 +300,26 @@ DIRECTIONS = [
 # bullish). Iran 12-14: IRGC claims 5 tankers hit mines Sun (3+2,
 # unverified), Brent Fri settle $84.77 (-6%) not yet pricing weekend
 # claims -> expected oil/gold stays bearish.
+# 2026-12-15 round (Tue, window 12-14 ~ 12-25): 3 rows newly published
+# (Cook hearing held closed-door 12-14 08:00 ET, Cook/lawyer absent, panel
+# acknowledged no active DOJ criminal probe, recommendation pending ->
+# bearish both; Huang reply deadline passed with no public reply seen,
+# 4 senators instead wrote Lutnick demanding Nvidia licence revocation ->
+# NVDA/AI bearish; Oracle Q2 rev $22.09bn +38%, adj EPS $2.04, both above
+# guide/consensus, RPO $638bn, FY guide held, AH +4.3% -> bullish both).
+# G20 day 1 done but summit/dinner still ahead -> stays expected, focus
+# updated. New rows: Williams keynote ET 12-15 13:15 (neutral); Ukraine
+# Christmas ceasefire 12-24~26 announced at G20 (oil/gold bearish).
+# Starship Flight 16 target confirmed by SpaceX: ET 12-20 16:00 window,
+# backups 12-21/22, else stand down to Jan 4. Bowman prepared testimony:
+# bank thresholds, no monetary-policy comment. Iran 12-15: Brent settled
+# 12-14 $84.78 (+$0.01), WTI $77.52; IRGC/Navy claim 2/6 more tankers hit
+# mines (unverified, US denies weekend hits); OPEC Nov Saudi output
+# 9.50mb/d -> expected oil/gold stays bearish.
 EXPECTED_DIRECTIONS = [
+    ('Williams', [('美股', '中性'), ('2Y', '中性')]),
     ('PJM 2029/30 容量拍卖竞价截止', [('电力股', '利多'), ('数据中心', '利空')]),
     ('PJM 2029/30 容量拍卖结果公布', [('电力股', '利多'), ('数据中心', '利空')]),
-    ('Warren', [('NVDA', '中性'), ('AI股', '中性')]),
     ('PPI', [('美股', '利空'), ('2Y', '利空')]),
     ('Anthropic', [('AI股', '利空'), ('美股', '利空')]),
     ('零售销售', [('美股', '利多'), ('消费股', '利多')]),
@@ -312,9 +331,7 @@ EXPECTED_DIRECTIONS = [
     ('美光', [('MU', '利多'), ('内存股', '利多')]),
     ('日本央行', [('日元', '利多'), ('美股', '利空')]),
     ('四巫日', [('美股', '中性')]),
-    ('Oracle', [('ORCL', '中性'), ('AI股', '中性')]),
     ('密歇根', [('美股', '利多'), ('消费股', '利多')]),
-    ('Cook', [('美股', '利空'), ('2Y', '利空')]),
     ('英国央行', [('英镑', '利多'), ('美股', '利空')]),
     ('周度期权到期', [('BTC', '利多'), ('ETH', '利多')]),
     ('季度期权到期', [('BTC', '利多'), ('ETH', '利多')]),
@@ -417,7 +434,7 @@ FONTS = {'cell': f_cell, 'dir': f_dir, 'exp': f_exp}
 y = MARGIN
 # M3 大标题层级：标题直接落在 surface 上，不套面板（与雷达 v11 一致）
 d.text((MARGIN + 18, y + 14), '投研终端｜事件日历', font=f_title, fill=TEXT)
-d.text((MARGIN + 18, y + 104), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-14 07:46  ｜  窗口：2026-12-14 ~ 2026-12-25  ｜  日期与时间均为北京时间',
+d.text((MARGIN + 18, y + 104), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-15 07:46  ｜  窗口：2026-12-14 ~ 2026-12-25  ｜  日期与时间均为北京时间',
        font=f_sub, fill=MUTED)
 y += TITLE_H + 24
 # column header band: left edge MARGIN+18, right W-MARGIN-6（色带左右留边，防盖边）

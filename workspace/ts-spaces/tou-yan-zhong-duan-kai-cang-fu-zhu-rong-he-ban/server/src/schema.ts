@@ -73,7 +73,7 @@ export const fusionMonitors = sqliteTable("fusion_monitors", {
   rrTier: text("rr_tier", { enum: ["strict", "standard", "loose"] })
     .notNull()
     .default("strict"),
-  support: real("support"), // 布防时推导的支撑（展示用；hook 每轮现算）
+  support: real("support"), // 布防时推导的支撑快照（仅存档；卡片展示已改 fetchLivePrices 随现价现推导，不读此值）
   resistance: real("resistance"),
   atrAbs: real("atr_abs"),
   startPrice: real("start_price"),

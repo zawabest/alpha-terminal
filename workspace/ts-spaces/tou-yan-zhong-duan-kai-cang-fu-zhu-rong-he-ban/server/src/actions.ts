@@ -1101,7 +1101,10 @@ interface ServerCandle {
   v: number | null;
 }
 
-async function serverFetchCandles(symbol: string): Promise<ServerCandle[]> {
+async function serverFetchCandles(
+  symbol: string,
+  count = 140,
+): Promise<ServerCandle[]> {
   const f = serverFeedKind(symbol);
   const hlCandles = async (coin: string): Promise<ServerCandle[]> => {
     const now = Date.now();
@@ -1125,7 +1128,7 @@ async function serverFetchCandles(symbol: string): Promise<ServerCandle[]> {
             req: {
               coin,
               interval: "15m",
-              startTime: now - 140 * 15 * 60000,
+              startTime: now - count * 15 * 60000,
               endTime: now,
             },
           }),
@@ -1151,7 +1154,8 @@ async function serverFetchCandles(symbol: string): Promise<ServerCandle[]> {
       serverFetchJson<unknown[][]>(
         "https://fapi.binance.com/fapi/v1/klines?symbol=" +
           encodeURIComponent(f.symbol) +
-          "&interval=15m&limit=140",
+          "&interval=15m&limit=" +
+          count,
         {},
         4000,
       ),
@@ -1238,8 +1242,59 @@ async function serverFetchOneTrend(symbol: string): Promise<{
   }
 }
 
+/* 监控卡支撑/阻力（2026-12-15 用户令）：此前卡片详情显示布防时存入
+   fusion_monitors 的快照值，价格涨过阻力后旧值还停在原地（XYZ:SPCX
+   现价 146.64、阻力仍写 139.06）。改为随现价刷新同源推导：与自动
+   分析同一口径（full-engine deriveLevels + 最近约 20 根已收盘
+   15 分钟 K 线），用本次响应同一个现价，现价下方最低点 = 支撑、
+   现价上方最高点 = 阻力。现价取不到、K 线拉不到或某一侧无关键位
+   时该侧为 null，客户端显示「—」，绝不回退布防快照旧值。只有
+   levelSymbols（客户端只传正在监控、即在窗口内的标的）才推导；
+   等待窗口的监控不进这个集合、不拉数据。 */
+function serverDeriveLevels(
+  candles: ServerCandle[],
+  cur: number | null,
+): { support: number | null; resistance: number | null } {
+  if (cur === null || !(cur > 0)) return { support: null, resistance: null };
+  const now = Date.now();
+  const closed = candles
+    .filter((r) => r.ct < now && r.c > 0 && r.o > 0 && r.h >= r.l && r.l > 0)
+    .slice(-20);
+  let support: number | null = null;
+  let resistance: number | null = null;
+  for (const r of closed) {
+    if (r.l > 0 && r.l < cur && (support === null || r.l < support))
+      support = r.l;
+    if (r.h > 0 && r.h > cur && (resistance === null || r.h > resistance))
+      resistance = r.h;
+  }
+  return { support, resistance };
+}
+
+async function serverFetchOneLevels(
+  symbol: string,
+  cur: number | null,
+): Promise<{ support: number | null; resistance: number | null }> {
+  if (cur === null || !(cur > 0)) return { support: null, resistance: null };
+  try {
+    /* 多拉几根：过滤掉未收盘的那根后仍够最近 20 根已收盘。 */
+    return serverDeriveLevels(await serverFetchCandles(symbol, 30), cur);
+  } catch {
+    return { support: null, resistance: null };
+  }
+}
+
 const livePricesResponse = z.object({
   prices: z.record(z.string(), z.number().nullable()),
+  // 正在监控卡的支撑/阻力：按本次现价 + 最近约 20 根已收盘 15 分钟
+  // K 线现推导（见 serverDeriveLevels），取不到为 null，绝不回退快照。
+  levels: z.record(
+    z.string(),
+    z.object({
+      support: z.number().nullable(),
+      resistance: z.number().nullable(),
+    }),
+  ),
   trends: z.record(
     z.string(),
     z.object({
@@ -2435,14 +2490,28 @@ export const Actions = {
   }),
   fetchLivePrices: defineAction({
     description:
-      "服务端代拉一批标的的实时现价与趋势判定（供监控卡 / 盯盘卡每 30 秒刷新：手机浏览器直连 Hyperliquid 在大陆电信网络下不通，改走服务端）。入参 symbols 为要现价的标的数组、trendSymbols 为要趋势判定的标的数组（规范名，如 xyz:SPCX、BTC），逐标的按客户端 feedKind 同口径分流并行取数：现价 HL 品种调 Hyperliquid info l2Book 取最优买/卖中间价（单边只有一侧用那一侧），币安品种调 fapi ticker（本机被封锁时 HL 主盘同名币种兜底）；趋势按贝叶斯 v1 HMM 状态后验判定（已收盘 15 分钟 K 线），回 kind、四态后验 probs、拐点后验过 τ 的方向 turn/turnPosterior 与最新已收盘 K 线收盘时刻 lastCt。单次 4 秒超时、失败退避重试 3 次（4xx 不重试）。价格与趋势装进同一个响应返回，客户端同一轮同时落价与图标——拿不到的标的价格为 null（调用方如实显示「—」、图标也不显示），趋势拉不到时 kind 为 null（调用方保留上次图标、下轮重试），绝不回退布防价或编造。",
+      "服务端代拉一批标的的实时现价、趋势判定与支撑/阻力（供监控卡 / 盯盘卡每 30 秒刷新：手机浏览器直连 Hyperliquid 在大陆电信网络下不通，改走服务端）。入参 symbols 为要现价的标的数组、trendSymbols 为要趋势判定的标的数组、levelSymbols 为要支撑/阻力的标的数组（规范名，如 xyz:SPCX、BTC；客户端只传正在监控、即在窗口内的标的，等待窗口的监控不传、不拉数据），逐标的按客户端 feedKind 同口径分流并行取数：现价 HL 品种调 Hyperliquid info l2Book 取最优买/卖中间价（单边只有一侧用那一侧），币安品种调 fapi ticker（本机被封锁时 HL 主盘同名币种兜底）；趋势按贝叶斯 v1 HMM 状态后验判定（已收盘 15 分钟 K 线），回 kind、四态后验 probs、拐点后验过 τ 的方向 turn/turnPosterior 与最新已收盘 K 线收盘时刻 lastCt；支撑/阻力按自动分析同一口径、用本次响应同一个现价与最近约 20 根已收盘 15 分钟 K 线现推导（现价下方最低点为支撑、现价上方最高点为阻力），随现价同一次响应带回。单次 4 秒超时、失败退避重试 3 次（4xx 不重试）。价格、趋势与支撑/阻力装进同一个响应返回，客户端同一轮同时落地——拿不到的标的价格为 null（调用方如实显示「—」、图标也不显示），趋势拉不到时 kind 为 null（调用方保留上次图标、下轮重试），现价或 K 线取不到、或某一侧无关键位时该侧支撑/阻力为 null（调用方显示「—」），绝不回退布防快照旧值或编造。",
     request: z.object({
       symbols: z.array(z.string().min(1).max(40)).max(50),
       trendSymbols: z.array(z.string().min(1).max(40)).max(50).optional(),
+      levelSymbols: z.array(z.string().min(1).max(40)).max(50).optional(),
     }),
     response: livePricesResponse,
     handler: async (_ctx, args): Promise<z.infer<typeof livePricesResponse>> => {
-      const unique = [...new Set(args.symbols.map((s) => s.trim()).filter((s) => s.length > 0))];
+      const levelUnique = [
+        ...new Set(
+          (args.levelSymbols ?? []).map((s) => s.trim()).filter((s) => s.length > 0),
+        ),
+      ];
+      /* 要支撑/阻力的标的必须有本次现价才能推导：并入现价集合一起拉，
+         推导用的就是响应里同一个现价，不另拉一份。 */
+      const unique = [
+        ...new Set(
+          [...args.symbols, ...levelUnique]
+            .map((s) => s.trim())
+            .filter((s) => s.length > 0),
+        ),
+      ];
       const trendUnique = [
         ...new Set(
           (args.trendSymbols ?? []).map((s) => s.trim()).filter((s) => s.length > 0),
@@ -2473,7 +2542,49 @@ export const Actions = {
         }
       > = {};
       for (const [sym, t] of trendEntries) trends[sym] = t;
-      return { prices, trends };
+      const levelEntries = await Promise.all(
+        levelUnique.map(
+          async (sym) =>
+            [sym, await serverFetchOneLevels(sym, prices[sym] ?? null)] as const,
+        ),
+      );
+      const levels: Record<
+        string,
+        { support: number | null; resistance: number | null }
+      > = {};
+      for (const [sym, l] of levelEntries) levels[sym] = l;
+      return { prices, trends, levels };
+    },
+  }),
+  fetchMonitorCandles: defineAction({
+    description:
+      "服务端代拉单个标的最近约 30 根 15 分钟 K 线（供正在监控卡展开详情里的 K 线图：详情打开时拉一次、开着每 30 秒重拉，关闭详情即停止；手机浏览器直连 Hyperliquid 在大陆电信网络下不通，与现价/支撑阻力同走服务端代拉、同一数据源）。入参 symbol 为规范名（如 XYZ:SPCX），分流口径与 fetchLivePrices 一致（HL candleSnapshot / 币安 fapi klines 本机封锁时 HL 主盘兜底）。返回按收盘时刻升序的 candles（ct 为收盘时刻 ms，含当前未收盘那根，客户端画最后 24 根约 6 小时、成交量同范围）；拉不到返回空数组，客户端如实显示拉不到，绝不编造。",
+    request: z.object({
+      symbol: z.string().min(1).max(40),
+    }),
+    response: z.object({
+      candles: z.array(
+        z.object({
+          ct: z.number(),
+          o: z.number(),
+          h: z.number(),
+          l: z.number(),
+          c: z.number(),
+          v: z.number().nullable(),
+        }),
+      ),
+    }),
+    handler: async (_ctx, args) => {
+      try {
+        const rows = await serverFetchCandles(args.symbol.trim(), 30);
+        return {
+          candles: rows
+            .filter((r) => r.c > 0 && r.o > 0 && r.h >= r.l && r.l > 0)
+            .sort((a, b) => a.ct - b.ct),
+        };
+      } catch {
+        return { candles: [] };
+      }
     },
   }),
 } satisfies ActionsModule;

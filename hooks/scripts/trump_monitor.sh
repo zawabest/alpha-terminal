@@ -11,6 +11,10 @@
 #   dry-run（HATCH_HOOK_DRY_RUN=1）不写 state，不消耗任何一次检测。
 # - 缺口规则：一次拉满 100 条且最老一条仍未见过 → 窗口可能截断，payload 置 gap=true，
 #   由 worker 用日期过滤再拉一遍补查。
+# - 内容去重（2026-12-15 用户报修后加）：Trump 会隔天转发一字不差的同一标题，
+#   新原帖 ID 会绕过 ID 去重、重复提醒。命中帖另按规范化文本指纹去重：
+#   14 天内同指纹只报第一次，后续同内容帖静默（ID 照常记已见）。
+#   规范化后不足 20 字符的短帖不指纹，防空文本/图片帖互相误杀。
 set -euo pipefail
 source "$HATCH_HOOK_RUNTIME"
 
@@ -28,7 +32,7 @@ if ! curl --fail --silent --show-error --max-time 20 'https://www.trumpstruth.or
 fi
 
 OUT=$(python3 - "$TMP_FEED" "$STATE_FILE" "$TMP_PAYLOAD" <<'PYEOF'
-import sys, os, json, re
+import sys, os, json, re, hashlib, time
 import xml.etree.ElementTree as ET
 
 feed_path, state_path, payload_path = sys.argv[1:4]
@@ -41,6 +45,17 @@ KEYWORDS = ["iran", "israel", "tariff", "federal reserve", "powell",
             "stock market", "dollar", "treasury", "bond", "recession",
             "nuclear", "ceasefire", "attack"]
 DRY = os.environ.get("HATCH_HOOK_DRY_RUN") == "1"
+FP_WINDOW_SECS = 14 * 86400
+
+def fingerprint(text):
+    norm = re.sub(r"[^a-z0-9]+", "", text.lower())
+    if len(norm) < 20:
+        return None
+    return hashlib.sha1(norm.encode()).hexdigest()
+
+def is_hit(text):
+    low = text.lower()
+    return any(k in low for k in KEYWORDS)
 
 try:
     root = ET.parse(feed_path).getroot()
@@ -73,26 +88,42 @@ for it in root.iter("item"):
                   "published_at": (pub or "").strip(),
                   "text": text})
 
+now = int(time.time())
 if not os.path.exists(state_path):
     if not DRY:
+        fps = {}
+        for i in items:
+            if is_hit(i["text"]):
+                fp = fingerprint(i["text"])
+                if fp:
+                    fps[fp] = now
         with open(state_path, "w") as f:
-            json.dump({"ids": [i["id"] for i in items]}, f)
+            json.dump({"ids": [i["id"] for i in items],
+                       "fingerprints": fps}, f)
     print("silent")
     print("baseline initialized")
     sys.exit(0)
 
 try:
-    seen = set(json.load(open(state_path)).get("ids", []))
+    state = json.load(open(state_path))
+    seen = set(state.get("ids", []))
+    fingerprints = {k: v for k, v in state.get("fingerprints", {}).items()
+                    if now - v < FP_WINDOW_SECS}
 except Exception:
     seen = set()
+    fingerprints = {}
 
 fetched_ids = [i["id"] for i in items]
 new = [i for i in items if i["id"] not in seen]
 gap = len(items) == 100 and bool(items) and items[-1]["id"] not in seen
 hits = []
 for i in new:
-    low = i["text"].lower()
-    if any(k in low for k in KEYWORDS):
+    if is_hit(i["text"]):
+        fp = fingerprint(i["text"])
+        if fp and fp in fingerprints:
+            continue  # 同内容 14 天内已报过（隔天转发同标题），不重复唤醒
+        if fp:
+            fingerprints[fp] = now
         hits.append({"id": i["id"], "url": i["url"],
                      "published_at": i["published_at"],
                      "text": i["text"][:400]})
@@ -100,7 +131,8 @@ for i in new:
 if not DRY:
     merged = fetched_ids + [x for x in seen if x not in set(fetched_ids)]
     with open(state_path, "w") as f:
-        json.dump({"ids": merged[:2000]}, f)
+        json.dump({"ids": merged[:2000],
+                   "fingerprints": fingerprints}, f)
 
 if hits:
     with open(payload_path, "w") as f:
