@@ -40,9 +40,9 @@ from collections import OrderedDict
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
-BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-15')
+BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-16')
 SRC = BASE / 'events.md'
-OUT_V = BASE / 'infographic_20261215_v15.png'
+OUT_V = BASE / 'infographic_20261216_v16.png'
 OUT_C = BASE / 'infographic.png'
 REG = '/home/hatch/.fonts/static/NotoSansSC-Regular.otf'
 BOLD = '/home/hatch/.fonts/static/NotoSansSC-Bold.otf'
@@ -154,7 +154,6 @@ DIRECTIONS = [
     ('ADP', [('美股', '利多'), ('2Y', '利多')]),
     ('Salesforce', [('CRM', '利空'), ('软件股', '利空')]),
     ('ISM 服务业', [('美股', '利空'), ('2Y', '利空')]),
-    ('参议院银行委员会', [('NVDA', '中性'), ('AI股', '中性')]),
     ('非农', [('美股', '利多'), ('2Y', '利多')]),
     ('密歇根', [('美股', '利多'), ('消费股', '利多')]),
     ('23/5', [('美股', '中性'), ('ETF', '中性')]),
@@ -179,6 +178,11 @@ DIRECTIONS = [
     ('Warren', [('NVDA', '利空'), ('AI股', '利空')]),
     ('Oracle', [('ORCL', '利多'), ('AI股', '利多')]),
     ('Cook', [('美股', '利空'), ('2Y', '利空')]),
+    ('G20', [('美股', '中性'), ('人民币', '中性')]),
+    ('PPI', [('美股', '利空'), ('2Y', '利空')]),
+    ('Bowman 参议院', [('美股', '中性'), ('2Y', '中性')]),
+    ('Anthropic', [('AI股', '利多'), ('美股', '利多')]),
+    ('Williams', [('美股', '利空'), ('2Y', '利空')]),
 ]
 
 # Expected (not yet published) direction, one-to-one onto assets, based on
@@ -316,12 +320,22 @@ DIRECTIONS = [
 # 12-14 $84.78 (+$0.01), WTI $77.52; IRGC/Navy claim 2/6 more tankers hit
 # mines (unverified, US denies weekend hits); OPEC Nov Saudi output
 # 9.50mb/d -> expected oil/gold stays bearish.
+# 2026-12-16 round (Wed, window 12-14 ~ 12-25): 5 rows newly published
+# (G20 closed, Doral Declaration silent on Ukraine, AI own-policies, Trump-Xi
+# dinner ET 12-15 17:30 under way, no readout yet, truce extension unannounced
+# -> neutral both; Nov PPI headline -0.1% MoM/+5.7% YoY but core +0.4% vs
+# +0.2% cons, Jan hike ~83%, S&P -1.30% -> bearish both; Bowman testimony
+# capital rewrite done, no policy signal -> neutral; Anthropic 303m-share
+# unlock absorbed, ANT record $131.84, close +~4.9% -> bullish both;
+# Williams: further tightening likely in 2027, 2% only in 2029, AI a
+# persistent inflation driver -> bearish both). PJM bidding closed ET 12-15,
+# results ET 12-22. Iran 12-16: Brent settled 12-15 $83.17 (-1.9%, 4-mo low),
+# WTI $76.08; UKMTO confirms 2 tankers hit off Oman 12-14 incl Nakilat LNG
+# Al Kharsaah; Iran claims 8 mined, CENTCOM denies; Rezaei orders strikes on
+# US blockade ships coming too close -> expected oil/gold stays bearish.
 EXPECTED_DIRECTIONS = [
-    ('Williams', [('美股', '中性'), ('2Y', '中性')]),
     ('PJM 2029/30 容量拍卖竞价截止', [('电力股', '利多'), ('数据中心', '利空')]),
     ('PJM 2029/30 容量拍卖结果公布', [('电力股', '利多'), ('数据中心', '利空')]),
-    ('PPI', [('美股', '利空'), ('2Y', '利空')]),
-    ('Anthropic', [('AI股', '利空'), ('美股', '利空')]),
     ('零售销售', [('美股', '利多'), ('消费股', '利多')]),
     ('LPSC', [('电力股', '利多'), ('数据中心', '利多')]),
     ('欧洲央行', [('欧元', '中性'), ('美股', '中性')]),
@@ -337,8 +351,6 @@ EXPECTED_DIRECTIONS = [
     ('季度期权到期', [('BTC', '利多'), ('ETH', '利多')]),
     ('美-伊', [('油价', '利空'), ('黄金', '利空')]),
     ('美俄乌', [('油价', '利空'), ('黄金', '利空')]),
-    ('G20', [('美股', '中性'), ('人民币', '中性')]),
-    ('Bowman 参议院', [('美股', '中性'), ('2Y', '中性')]),
     ('Bowman 货币', [('美股', '中性'), ('2Y', '利空')]),
     ('Accenture', [('ACN', '中性'), ('AI股', '中性')]),
     ('PUCT', [('电力股', '利多'), ('数据中心', '利多')]),
@@ -434,7 +446,7 @@ FONTS = {'cell': f_cell, 'dir': f_dir, 'exp': f_exp}
 y = MARGIN
 # M3 大标题层级：标题直接落在 surface 上，不套面板（与雷达 v11 一致）
 d.text((MARGIN + 18, y + 14), '投研终端｜事件日历', font=f_title, fill=TEXT)
-d.text((MARGIN + 18, y + 104), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-15 07:46  ｜  窗口：2026-12-14 ~ 2026-12-25  ｜  日期与时间均为北京时间',
+d.text((MARGIN + 18, y + 104), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-16 07:46  ｜  窗口：2026-12-14 ~ 2026-12-25  ｜  日期与时间均为北京时间',
        font=f_sub, fill=MUTED)
 y += TITLE_H + 24
 # column header band: left edge MARGIN+18, right W-MARGIN-6（色带左右留边，防盖边）

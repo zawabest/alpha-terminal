@@ -34,7 +34,7 @@
 // saveSideChatId, and only then deliver.
 
 import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq, gte, lte, ne } from "drizzle-orm";
 import { contracts } from "@space/privileged";
 import * as schema from "./schema";
 import {
@@ -318,6 +318,10 @@ const stopResponse = z.object({
 const recordResponse = z.object({
   ok: z.literal(true),
   checkId: z.string(),
+  // 补档防重复（2026-12-15）：带 createdAtMs 补档且库里已有同监控 /
+  // 同标的 / 同 kind / 触发时刻 ±120 秒内的记录时为 true，checkId 是
+  // 已存在那条的 id、本次没有新增；正常写入为 false。
+  deduped: z.boolean(),
 });
 
 const markFilledResponse = z.object({
@@ -485,6 +489,69 @@ export function deriveRecFromAnaJson(anaJson: string | undefined): DerivedRec | 
     basePStop: finiteNum(side.basePStop),
     baseExpLoss: finiteNum(side.baseExpLoss),
   };
+}
+
+// 精简版 anaJson 的落库归一化（2026-12-15 补档防丢）：核查员传完整版
+// anaJson（约 7k 字符）经 agent 工具调用间歇损坏、校验失败，出现过
+// 通知已发旁聊但判定没落库、空间里查不到。精简版（去掉
+// factorWeights、非推荐方向 factors=[]、推荐方向 factors 只留
+// name / mult / value、数值保留原精度，约 1.5–2.5k 字符）rec* 推导
+// 不受影响（deriveRecFromAnaJson 只读 recommended 那份的 entry /
+// stop / be / pStop / expLoss / base*），但详情三部分的因子拆解
+// （FactorItem）读 f.value.startsWith、f.counted、f.note：value 缺失
+// 会崩，counted 缺失会把每个因子都误标「无数据 · 未计入」。落库前
+// 只补缺失字段、不动已有数值：note 缺失补空串，value / name 缺失补
+// 空串，mult 非数字补 null，counted 缺失按引擎口径推（未计入的因子
+// value 恒为「无数据」、mult 为 null；基础概率 mult 为 null 但 value
+// 是百分比、算计入），factors 不是数组补 []。完整版 anaJson 字段齐
+// 全、一个字不改、原文落库；只有真的补了字段才重新序列化。
+export function normalizeAnaJsonForStorage(anaJson: string | undefined): string {
+  if (!anaJson) return "";
+  let ana: unknown;
+  try {
+    ana = JSON.parse(anaJson) as unknown;
+  } catch {
+    // 解析失败原样返回：deriveRecFromAnaJson 已在写入前抛错拒绝，
+    // 这里不吞错、不改写坏数据。
+    return anaJson;
+  }
+  if (!ana || typeof ana !== "object") return anaJson;
+  let changed = false;
+  for (const dir of ["long", "short"] as const) {
+    const side = (ana as Record<string, unknown>)[dir];
+    if (!side || typeof side !== "object") continue;
+    const sideRec = side as Record<string, unknown>;
+    if (!Array.isArray(sideRec.factors)) {
+      sideRec.factors = [];
+      changed = true;
+      continue;
+    }
+    for (const f of sideRec.factors) {
+      if (!f || typeof f !== "object") continue;
+      const fr = f as Record<string, unknown>;
+      if (typeof fr.name !== "string") {
+        fr.name = fr.name == null ? "" : String(fr.name);
+        changed = true;
+      }
+      if (typeof fr.value !== "string") {
+        fr.value = fr.value == null ? "" : String(fr.value);
+        changed = true;
+      }
+      if (fr.mult !== null && typeof fr.mult !== "number") {
+        fr.mult = null;
+        changed = true;
+      }
+      if (typeof fr.note !== "string") {
+        fr.note = "";
+        changed = true;
+      }
+      if (typeof fr.counted !== "boolean") {
+        fr.counted = fr.value !== "无数据";
+        changed = true;
+      }
+    }
+  }
+  return changed ? JSON.stringify(ana) : anaJson;
 }
 
 // 通知投递旁聊：融合版自己的旁聊「投研终端｜开仓辅助融合版」（不是开仓
@@ -2231,7 +2298,7 @@ export const Actions = {
 
   recordFusionCheck: defineAction({
     description:
-      "记录一次融合判定（由 fusion-ronghe-watch 的核查员在复核触发、跑完自动分析后调用，一次触发只调一次），供空间以信号监控的提醒时间线形式展示，点开每条提醒按开仓辅助的三部分呈现详情（当时输入表单快照、推荐候选价卡片含概率因子拆解、双向探测汇总）。一条记录同时存信号侧（kind、signalDir、price、level 支撑/阻力、extreme 极值、swingFrom 这一波起点、moveAtr 幅度 ATR 倍数、volRatio 确认根量比、levelDistAtr 极值离关键位距离）与分析侧（recDir 推荐方向、recEntry 挂单价、recStop 止损、recBreakeven 保本价、recPStop/recExpLoss 为计入信号因子 signalFactor 后的被止损概率与亏损期望，basePStop/baseExpLoss 为计入前原值；anaJson 存分析运行器的完整输出 JSON 原文，含当时输入快照、推荐档的止损距离/数量/保证金/止损金额/因子拆解与双向两边汇总，分析没跑成时传空串）。outcome 六种：matched=方向一致、已按融合结论通知旁聊（message 存通知原文，rec* 即唯一融合结论）；mismatch=方向不一致（rec* 存分析推荐方向那份，不通知、不出结论）；tie=两方向基本并列（rec* 全空，不通知）；failed=自动分析失败（rec* 全空，note 写失败原因，不通知）；false_alarm=复核判定误报（rec* 全空，note 写原因，不通知）；filtered=方向一致但被成交上冲过滤规则拦下（rec* 存推荐方向那份，note 写清上一单挂单价与本次这一波穿过它的事实，不通知、不出结论，2026-12-04 用户定版；2026-12-10 用户追加：filtered 只在真有上一单时才成立——上一单 = 同一监控同一标的最新一条 outcome=matched 且 notified=true、未被清除、且未被移入盯盘的结论；服务端写入前会查库核对，查不到真实上一单时直接拒绝写入并抛错，这种情况绝不能记 filtered、不能按碰撞过滤，必须把这次触发按正常信号重新判定后另行记录）。每笔留档必须同时带 notifyThresholdPct（这笔监控当时的通知阈值百分数，取触发 payload 的 notify_threshold_pct，缺失按 21）与 notified（这笔最终有没有把 matched 完整版通知发进融合旁聊：发出去了=true，只留档没发=false；mismatch / tie / failed / filtered / false_alarm 恒为 false——2026-12-04 用户定版：未通过从来不需要通知）——页面每笔监控详情里的「未通知记录」靠这两项加 outcome 分辨没通知的原因（mismatch=方向不一致，tie=两方向并列，failed=分析失败，matched=被门槛卡掉（pStop 或盈亏比），filtered=上一单还没成交，这一波只是价格走到上一单的挂单价、去成交那一单，不算新机会），漏传就分不清。matched 与 mismatch 另外带 rrValue（盈亏比门算出的 RR 值：|目标位 − 挂单价| ÷ |挂单价 − 止损价|，目标位做多取压力位、做空取支撑位；tie / failed / false_alarm 传 null）与 rrTier（当时档位，取触发 payload 的 rr_tier，缺失按 strict）：matched 被盈亏比卡掉时 outcome 仍为 matched、notified=false、message 为空，note 写清盈亏比与档位、一律用加起来等于 1 的比例写法（盈亏比数值按 盈亏占比 = RR ÷ (RR+1)、亏损占比 = 1 ÷ (RR+1) 各取两位小数换算，档位写 严格 0.79:0.21 / 标准 0.5:0.5 / 宽松 0.21:0.79；如「盈亏比 0.65:0.35，未过严格档 0.79:0.21」；不再写 1.85、1.85:1、7.9:2.1 这类老写法），页面靠 rrValue 低于 rrTier 下限认出是被盈亏比卡掉。通知投递只在 matched 时发生，且投递前先按 getSideChat 的旁聊恢复流程办。（2026-12-04 保本价根治：rec* 一律由服务端从 anaJson 自动推导，不再信任调用方手传的数字——此前核查员手抄数字把止损价抄进保本价，存下过一条保本价等于止损价的错误记录；anaJson 缺失时退回调用方传的值但做方向顺序校验，违反时拒绝写入。）（2026-12-10 用户定版·两位小数口径：rec* 的挂单价 / 止损 / 保本价在写入时一律四舍五入到小数点后两位——价格到两位就行、两位一样就算一样，通知里写的价与盯盘判定用的价从此是同一个价，不再出现挂单价 139.3346 而 K 线最高只有 139.33、差 0.005 判未成交的事；anaJson 原文不改、仍存分析运行器的完整输出。）",
+      "记录一次融合判定（由 fusion-ronghe-watch 的核查员在复核触发、跑完自动分析后调用，一次触发只调一次），供空间以信号监控的提醒时间线形式展示，点开每条提醒按开仓辅助的三部分呈现详情（当时输入表单快照、推荐候选价卡片含概率因子拆解、双向探测汇总）。一条记录同时存信号侧（kind、signalDir、price、level 支撑/阻力、extreme 极值、swingFrom 这一波起点、moveAtr 幅度 ATR 倍数、volRatio 确认根量比、levelDistAtr 极值离关键位距离）与分析侧（recDir 推荐方向、recEntry 挂单价、recStop 止损、recBreakeven 保本价、recPStop/recExpLoss 为计入信号因子 signalFactor 后的被止损概率与亏损期望，basePStop/baseExpLoss 为计入前原值；anaJson 存分析运行器的完整输出 JSON 原文，含当时输入快照、推荐档的止损距离/数量/保证金/止损金额/因子拆解与双向两边汇总，分析没跑成时传空串）。outcome 六种：matched=方向一致、已按融合结论通知旁聊（message 存通知原文，rec* 即唯一融合结论）；mismatch=方向不一致（rec* 存分析推荐方向那份，不通知、不出结论）；tie=两方向基本并列（rec* 全空，不通知）；failed=自动分析失败（rec* 全空，note 写失败原因，不通知）；false_alarm=复核判定误报（rec* 全空，note 写原因，不通知）；filtered=方向一致但被成交上冲过滤规则拦下（rec* 存推荐方向那份，note 写清上一单挂单价与本次这一波穿过它的事实，不通知、不出结论，2026-12-04 用户定版；2026-12-10 用户追加：filtered 只在真有上一单时才成立——上一单 = 同一监控同一标的最新一条 outcome=matched 且 notified=true、未被清除、且未被移入盯盘的结论；服务端写入前会查库核对，查不到真实上一单时直接拒绝写入并抛错，这种情况绝不能记 filtered、不能按碰撞过滤，必须把这次触发按正常信号重新判定后另行记录）。每笔留档必须同时带 notifyThresholdPct（这笔监控当时的通知阈值百分数，取触发 payload 的 notify_threshold_pct，缺失按 21）与 notified（这笔最终有没有把 matched 完整版通知发进融合旁聊：发出去了=true，只留档没发=false；mismatch / tie / failed / filtered / false_alarm 恒为 false——2026-12-04 用户定版：未通过从来不需要通知）——页面每笔监控详情里的「未通知记录」靠这两项加 outcome 分辨没通知的原因（mismatch=方向不一致，tie=两方向并列，failed=分析失败，matched=被门槛卡掉（pStop 或盈亏比），filtered=上一单还没成交，这一波只是价格走到上一单的挂单价、去成交那一单，不算新机会），漏传就分不清。matched 与 mismatch 另外带 rrValue（盈亏比门算出的 RR 值：|目标位 − 挂单价| ÷ |挂单价 − 止损价|，目标位做多取压力位、做空取支撑位；tie / failed / false_alarm 传 null）与 rrTier（当时档位，取触发 payload 的 rr_tier，缺失按 strict）：matched 被盈亏比卡掉时 outcome 仍为 matched、notified=false、message 为空，note 写清盈亏比与档位、一律用加起来等于 1 的比例写法（盈亏比数值按 盈亏占比 = RR ÷ (RR+1)、亏损占比 = 1 ÷ (RR+1) 各取两位小数换算，档位写 严格 0.79:0.21 / 标准 0.5:0.5 / 宽松 0.21:0.79；如「盈亏比 0.65:0.35，未过严格档 0.79:0.21」；不再写 1.85、1.85:1、7.9:2.1 这类老写法），页面靠 rrValue 低于 rrTier 下限认出是被盈亏比卡掉。通知投递只在 matched 时发生，且投递前先按 getSideChat 的旁聊恢复流程办。（2026-12-04 保本价根治：rec* 一律由服务端从 anaJson 自动推导，不再信任调用方手传的数字——此前核查员手抄数字把止损价抄进保本价，存下过一条保本价等于止损价的错误记录；anaJson 缺失时退回调用方传的值但做方向顺序校验，违反时拒绝写入。）（2026-12-10 用户定版·两位小数口径：rec* 的挂单价 / 止损 / 保本价在写入时一律四舍五入到小数点后两位——价格到两位就行、两位一样就算一样，通知里写的价与盯盘判定用的价从此是同一个价，不再出现挂单价 139.3346 而 K 线最高只有 139.33、差 0.005 判未成交的事；anaJson 原文不改、仍存分析运行器的完整输出。）（2026-12-15 补档与防丢：anaJson 可传精简版——去掉 factorWeights、非推荐方向 factors=[]、推荐方向 factors 只留 name / mult / value、数值保留原精度，约 1.5–2.5k 字符即可，服务端照常推导 rec*，缺失的因子 note / counted 落库时自动补齐、详情三部分照常呈现；完整版传了也照常收。补档（通知已发但当时没落库、事后补写）另传 createdAtMs = 原触发时刻毫秒 epoch，记录的 createdAt 与 id 都按它生成；服务端校验它必须在过去且不早于 2025-01-01。带 createdAtMs 时服务端防重复：库里已有同 monitorId + 同 symbol + 同 kind + createdAt 在 ±120 秒内的记录就不再新增，返回那条的 checkId 并标 deduped=true，补档可安全重试；不传 createdAtMs 的正常实时调用行为不变、deduped=false。）",
     request: z.object({
       monitorId: z.string().min(1).max(80),
       symbol: z.string().min(1).max(40),
@@ -2268,12 +2335,60 @@ export const Actions = {
       // 触发时拐点后验（贝叶斯 v1，payload 的 posterior）：只作留档
       // 证据拼进 note 由核查员负责，此处不单独存列。
       posterior: z.number().min(0).max(1).nullable().optional(),
+      // 补档专用（2026-12-15）：原触发时刻毫秒 epoch。仅供通知已发
+      // 但当时落库失败、事后补写时传，记录 createdAt 与 id 按它生成；
+      // 服务端校验必须在过去且不早于 2025-01-01，并按同监控 / 同
+      // 标的 / 同 kind / ±120 秒防重复。不传 = 正常实时调用，用当前
+      // 时刻、行为与此前完全一致。
+      createdAtMs: z.number().int().positive().optional(),
     }),
     response: recordResponse,
     handler: async (ctx, args): Promise<z.infer<typeof recordResponse>> => {
       const db = ctx.db<typeof schema>();
       const now = Date.now();
-      const checkId = `fc-${now}-${Math.random().toString(36).slice(2, 8)}`;
+      // 补档时刻（2026-12-15）：createdAtMs 只供事后补写已发通知的
+      // 判定，校验必须在过去、且不早于 2025-01-01（UTC 零点 epoch）；
+      // 不传时 createdAt 用当前时刻、行为与此前完全一致。id 保持
+      // fc-{createdAtMs}-xxxx 形状，基于记录时刻生成。
+      const createdAt = args.createdAtMs ?? now;
+      if (args.createdAtMs !== undefined) {
+        if (args.createdAtMs >= now) {
+          throw new Error(
+            "createdAtMs 必须在过去：补档只能传原触发时刻，不能传当前或未来时刻，拒绝写入。",
+          );
+        }
+        if (args.createdAtMs < Date.UTC(2025, 0, 1)) {
+          throw new Error(
+            "createdAtMs 不能早于 2025-01-01：补档时刻超出可接受范围，拒绝写入。",
+          );
+        }
+        // 防重复：同监控 + 同标的 + 同 kind + 触发时刻 ±120 秒内已
+        // 有记录，说明这条已经落过库（或上一轮补档已成功），不再
+        // 新增，返回已存在那条的 id 并标 deduped=true，补档可安全
+        // 重试。放在 filtered 前置校验与 anaJson 推导之前：已落库的
+        // 记录不因重试参数的其它问题被误报失败。正常实时调用不传
+        // createdAtMs、不走这里，不受影响。
+        const dupRows = await db
+          .select({ id: schema.fusionChecks.id, createdAt: schema.fusionChecks.createdAt })
+          .from(schema.fusionChecks)
+          .where(
+            and(
+              eq(schema.fusionChecks.monitorId, args.monitorId),
+              eq(schema.fusionChecks.symbol, args.symbol.trim().toUpperCase()),
+              eq(schema.fusionChecks.kind, args.kind),
+              gte(schema.fusionChecks.createdAt, args.createdAtMs - 120_000),
+              lte(schema.fusionChecks.createdAt, args.createdAtMs + 120_000),
+            ),
+          )
+          .limit(20);
+        if (dupRows.length > 0) {
+          const nearest = dupRows.reduce((best, r) =>
+            Math.abs(r.createdAt - createdAt) < Math.abs(best.createdAt - createdAt) ? r : best,
+          );
+          return { ok: true, checkId: nearest.id, deduped: true };
+        }
+      }
+      const checkId = `fc-${createdAt}-${Math.random().toString(36).slice(2, 8)}`;
       // 成交上冲过滤的前置校验（2026-12-10 用户令）：outcome=filtered
       // 只在真有「上一单」时才成立——上一单 = 同一监控、同一标的最新
       // 一条 outcome=matched 且 notified=1、未被清除（cleared=0）、且
@@ -2394,16 +2509,18 @@ export const Actions = {
         baseExpLoss,
         note: args.note ?? "",
         message: args.message ?? "",
-        anaJson: args.anaJson ?? "",
+        // 精简版 anaJson 落库前补齐缺失的因子字段（note / counted
+        // 等），完整版原文不动，见 normalizeAnaJsonForStorage。
+        anaJson: normalizeAnaJsonForStorage(args.anaJson),
         notifyThresholdPct: args.notifyThresholdPct ?? null,
         notified: args.notified === undefined ? null : args.notified ? 1 : 0,
         rrValue: args.rrValue ?? null,
         rrTier: args.rrTier ?? null,
         engineVersion: args.engineVersion ?? ENGINE_VERSION,
-        createdAt: now,
+        createdAt,
       });
       ctx.invalidateQueries();
-      return { ok: true, checkId };
+      return { ok: true, checkId, deduped: false };
     },
   }),
 
