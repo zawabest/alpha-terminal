@@ -40,9 +40,9 @@ from collections import OrderedDict
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
-BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-17')
+BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-18')
 SRC = BASE / 'events.md'
-OUT_V = BASE / 'infographic_20261217_v17.png'
+OUT_V = BASE / 'infographic_20261218_v18.png'
 OUT_C = BASE / 'infographic.png'
 REG = '/home/hatch/.fonts/static/NotoSansSC-Regular.otf'
 BOLD = '/home/hatch/.fonts/static/NotoSansSC-Bold.otf'
@@ -167,7 +167,6 @@ DIRECTIONS = [
     ('DRAM', [('MU', '利多'), ('内存股', '利多')]),
     ('Ciena', [('CIEN', '利空'), ('光通信股', '利空')]),
     ('30 年期国债', [('美债', '利空'), ('美股', '中性')]),
-    ('ERCOT', [('电力股', '利多'), ('数据中心', '利多')]),
     ('CPI', [('美股', '利空'), ('2Y', '利空')]),
     ('台积电', [('TSM', '利多'), ('AI股', '利多')]),
     ('Costco', [('COST', '利多'), ('消费股', '利多')]),
@@ -186,6 +185,14 @@ DIRECTIONS = [
     ('零售销售', [('美股', '利多'), ('消费股', '利多')]),
     ('Bowman 货币', [('美股', '中性'), ('2Y', '利空')]),
     ('LPSC', [('电力股', '利多'), ('数据中心', '利多')]),
+    ('Accenture', [('ACN', '利空'), ('AI股', '中性')]),
+    ('英国央行', [('英镑', '利空'), ('美股', '利多')]),
+    ('欧洲央行', [('欧元', '利多'), ('美股', '中性')]),
+    ('新屋开工', [('美股', '中性'), ('住房股', '利空')]),
+    ('Lutnick', [('NVDA', '利多'), ('AI股', '利多')]),
+    ('PUCT', [('电力股', '利空'), ('数据中心', '利空')]),
+    ('美光', [('MU', '利空'), ('内存股', '利空')]),
+    ('耐克', [('NKE', '利空'), ('消费股', '中性')]),
 ]
 
 # Expected (not yet published) direction, one-to-one onto assets, based on
@@ -349,24 +356,33 @@ DIRECTIONS = [
 # confirms hit off Ras Al Khafji, drones near Basra -> expected oil
 # flipped bullish, gold neutral (fell 1.7% on yields). Ukraine: 3404
 # prisoner swap under way (500+~501 per side), truce terms discussed.
+# 2026-12-18 round (Fri, window 12-14 ~ 12-25): 8 rows newly published
+# (ACN rev $19.44bn/EPS $4.06 beat but FY EPS guide cut on FX, stock
+# -3.13% -> ACN bearish, AI neutral; BoE surprise hold 4.00% 5-4 vs
+# hike priced, GBP ~1.27 Mar-2025 low -> GBP bearish, stocks bullish;
+# ECB +25bp deposit 2.75% as unanimously expected, 2027 infl 3.1%
+# -> EUR bullish, stocks neutral; Nov housing starts 1.191m -7.1%,
+# single-family 786k May-2020 low -> housing bearish; Lutnick hearing
+# read as worst-case avoided, NVDA +11.75%, Nasdaq +4.14% -> bullish;
+# PUCT heard ERCOT, Batch Zero study pushed to Apr-Oct 2027, report
+# 2027-10-08 -> bearish both; MU rev $63.61bn/adj EPS $39.93 above
+# guide top, Q2 guide $68bn, but AH -8.7% -> bearish both; NKE rev
+# $11.02bn -11%/EPS $0.37 miss, China -32%, AH -1.9% -> NKE bearish).
+# Updates: SpaceX FAA licence Rev 11.0 issued 12-14; 20Y reopening
+# $13bn announced 12-17. Iran 12-18: Brent settle $89.66 (+4%),
+# >=8 tankers hit in 24h, most since Feb -> expected oil stays
+# bullish, gold neutral. Ukraine: EU summit shortened to 12-16,
+# EUR45bn loan decision pushed to late Jan; Trump says 2,004 freed.
 EXPECTED_DIRECTIONS = [
     ('PJM 2029/30 容量拍卖竞价截止', [('电力股', '利多'), ('数据中心', '利空')]),
     ('PJM 2029/30 容量拍卖结果公布', [('电力股', '利多'), ('数据中心', '利空')]),
-    ('欧洲央行', [('欧元', '中性'), ('美股', '中性')]),
-    ('新屋开工', [('美股', '中性'), ('住房股', '中性')]),
-    ('Lutnick', [('NVDA', '中性'), ('AI股', '中性')]),
-    ('耐克', [('NKE', '中性'), ('消费股', '中性')]),
-    ('美光', [('MU', '利多'), ('内存股', '利多')]),
     ('日本央行', [('日元', '利多'), ('美股', '利空')]),
     ('四巫日', [('美股', '中性')]),
     ('密歇根', [('美股', '利多'), ('消费股', '利多')]),
-    ('英国央行', [('英镑', '利多'), ('美股', '利空')]),
     ('周度期权到期', [('BTC', '利多'), ('ETH', '利多')]),
     ('季度期权到期', [('BTC', '利多'), ('ETH', '利多')]),
     ('美-伊', [('油价', '利多'), ('黄金', '中性')]),
     ('美俄乌', [('油价', '利空'), ('黄金', '利空')]),
-    ('Accenture', [('ACN', '中性'), ('AI股', '中性')]),
-    ('PUCT', [('电力股', '利多'), ('数据中心', '利多')]),
     ('指数调仓生效', [('美股', '中性'), ('AI股', '中性')]),
     ('Starship', [('SPCX', '中性'), ('美股', '中性')]),
     ('谘商会', [('美股', '中性'), ('消费股', '中性')]),
@@ -459,7 +475,7 @@ FONTS = {'cell': f_cell, 'dir': f_dir, 'exp': f_exp}
 y = MARGIN
 # M3 大标题层级：标题直接落在 surface 上，不套面板（与雷达 v11 一致）
 d.text((MARGIN + 18, y + 14), '投研终端｜事件日历', font=f_title, fill=TEXT)
-d.text((MARGIN + 18, y + 104), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-17 07:46  ｜  窗口：2026-12-14 ~ 2026-12-25  ｜  日期与时间均为北京时间',
+d.text((MARGIN + 18, y + 104), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-18 07:46  ｜  窗口：2026-12-14 ~ 2026-12-25  ｜  日期与时间均为北京时间',
        font=f_sub, fill=MUTED)
 y += TITLE_H + 24
 # column header band: left edge MARGIN+18, right W-MARGIN-6（色带左右留边，防盖边）
