@@ -273,7 +273,7 @@ export function ManualAnalysisView({
         <div className="rounded-lg border border-[var(--border)] p-3">
           <div className="text-sm font-medium">
             候选价 · {dir === "long" ? "做多" : "做空"}
-            <span className="ml-2 text-xs font-normal text-[var(--dim)]">按亏损期望从低到高</span>
+            <span className="ml-2 text-xs font-normal text-[var(--dim)]">按距离惩罚后评分从低到高</span>
           </div>
           <ul className="mt-1 space-y-1 text-sm">
             {out.candidates.map((cand, i) => (

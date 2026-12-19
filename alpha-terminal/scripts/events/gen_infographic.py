@@ -40,9 +40,9 @@ from collections import OrderedDict
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
-BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-18')
+BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-19')
 SRC = BASE / 'events.md'
-OUT_V = BASE / 'infographic_20261218_v18.png'
+OUT_V = BASE / 'infographic_20261219_v19.png'
 OUT_C = BASE / 'infographic.png'
 REG = '/home/hatch/.fonts/static/NotoSansSC-Regular.otf'
 BOLD = '/home/hatch/.fonts/static/NotoSansSC-Bold.otf'
@@ -193,6 +193,9 @@ DIRECTIONS = [
     ('PUCT', [('电力股', '利空'), ('数据中心', '利空')]),
     ('美光', [('MU', '利空'), ('内存股', '利空')]),
     ('耐克', [('NKE', '利空'), ('消费股', '中性')]),
+    ('日本央行', [('日元', '利空'), ('美股', '利多')]),
+    ('周度期权到期', [('BTC', '利空'), ('ETH', '中性')]),
+    ('四巫日', [('美股', '利多')]),
 ]
 
 # Expected (not yet published) direction, one-to-one onto assets, based on
@@ -373,13 +376,22 @@ DIRECTIONS = [
 # >=8 tankers hit in 24h, most since Feb -> expected oil stays
 # bullish, gold neutral. Ukraine: EU summit shortened to 12-16,
 # EUR45bn loan decision pushed to late Jan; Trump says 2,004 freed.
+# 2026-12-19 round (Sat, window 12-14 ~ 12-25): 4 rows newly published
+# (BoJ +25bp to 1.50% 7-2 as priced, Ueda no preset pace, yen gave back
+# gains to ~161.3-161.7 -> JPY bearish, stocks bullish; Deribit weekly
+# BTC settled $44,787 vs $50k max pain -> BTC bearish, ETH $1,429 near
+# $1,450 -> neutral; Michigan final 56.4 vs 55.7 prelim, infl exp
+# unrevised 3.5%/3.2% -> bullish both, already in DIRECTIONS; quad
+# witching ~$7.6tn record expiry absorbed, S&P +1.46% -> bullish).
+# Updates: Conf Board cons 101.8; Deribit quarterly 12-18 read BTC OI
+# ~210k/$9.4bn max pain $62k. Iran 12-19: Brent settle $90.01 (+0.4%),
+# weekly +6% -> expected oil stays bullish, gold neutral. Ukraine:
+# next Abu Dhabi round possible after New Year, Peskov says truce
+# excludes Black Sea.
 EXPECTED_DIRECTIONS = [
     ('PJM 2029/30 容量拍卖竞价截止', [('电力股', '利多'), ('数据中心', '利空')]),
     ('PJM 2029/30 容量拍卖结果公布', [('电力股', '利多'), ('数据中心', '利空')]),
-    ('日本央行', [('日元', '利多'), ('美股', '利空')]),
-    ('四巫日', [('美股', '中性')]),
     ('密歇根', [('美股', '利多'), ('消费股', '利多')]),
-    ('周度期权到期', [('BTC', '利多'), ('ETH', '利多')]),
     ('季度期权到期', [('BTC', '利多'), ('ETH', '利多')]),
     ('美-伊', [('油价', '利多'), ('黄金', '中性')]),
     ('美俄乌', [('油价', '利空'), ('黄金', '利空')]),
@@ -475,7 +487,7 @@ FONTS = {'cell': f_cell, 'dir': f_dir, 'exp': f_exp}
 y = MARGIN
 # M3 大标题层级：标题直接落在 surface 上，不套面板（与雷达 v11 一致）
 d.text((MARGIN + 18, y + 14), '投研终端｜事件日历', font=f_title, fill=TEXT)
-d.text((MARGIN + 18, y + 104), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-18 07:46  ｜  窗口：2026-12-14 ~ 2026-12-25  ｜  日期与时间均为北京时间',
+d.text((MARGIN + 18, y + 104), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-19 07:46  ｜  窗口：2026-12-14 ~ 2026-12-25  ｜  日期与时间均为北京时间',
        font=f_sub, fill=MUTED)
 y += TITLE_H + 24
 # column header band: left edge MARGIN+18, right W-MARGIN-6（色带左右留边，防盖边）

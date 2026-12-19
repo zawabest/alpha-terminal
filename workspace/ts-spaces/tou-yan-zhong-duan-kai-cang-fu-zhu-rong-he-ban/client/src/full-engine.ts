@@ -10,6 +10,12 @@
    （不越关键位外侧 0.6 倍波幅的针尖区外沿），挂单价钉在针尖位不动、
    能接针；仍不够时止损停在外沿、再把挂单价在针尖区内向止损方向移，
    使止损金额（含双边手续费）正好等于最多亏。
+   挂单距离（2026-12-19 用户报修「挂单价离当前价格太远」）：推荐价
+   不再只比亏损期望——只在距现价 2.0 倍波幅内的可交易候选里，按
+   score = |expLoss| × (1 + 0.3 × distAtr) 最小选；超距候选只在
+   候选列表里展示、不参与推荐；手动挂单价不受上限与惩罚影响。
+   expLoss 计算、方向比较（比两边 best 的 expLoss）、防插针两阶段、
+   pStop 与两道通知门均未动。
    下方原注释保留原样。 */
 
 // 开单分析引擎：从静态版 v29（chao-duan-xian-jiao-yi-fu-zhu/index.html）逐行移植，
@@ -819,7 +825,8 @@ export interface AnalyzeInput {
   candles: Candle[];
   time: number;
   // 用户自己定的挂单价（手动挂单价框）：给了且可交易时，最终生效价用它，
-  // 推荐价（亏损期望最小那档）仍照常算出、放在输出的 best 里供对比。
+  // 推荐价（距现价 2 倍波幅内、距离惩罚后评分最小那档）仍照常算出、
+  // 放在输出的 best 里供对比；手动价不受距离上限与惩罚影响。
   manualEntry?: number | null;
   // 每周回测校准权重（按因子名取，如 { "信号监控拐点": 0.9 }）：只缩放
   // 各因子倍数的修正幅度（mult' = 1 + w×(mult−1)），不改因子公式与
@@ -861,6 +868,13 @@ export interface CandEval {
   stopPulledIn: boolean; // 止损是否因最多亏硬上限从图表止损向挂单价方向收过（不越针尖区外沿）
   pStop: number;
   expLoss: number;
+  /* 距现价的距离（倍波幅，|entry − cur| / atrAbs，entry 为硬上限调整后
+     的最终挂单价）与距离惩罚后评分（2026-12-19 用户报修「挂单价离当前
+     价格太远」后新增）：score = |expLoss| × (1 + 0.3 × distAtr)，即每远
+     1 倍波幅评分 ×1.3。只参与推荐价比选与候选列表排序/展示，expLoss
+     本身的计算与展示数值不变。 */
+  distAtr: number;
+  score: number;
   silent: number;
 }
 export interface Candidate {
@@ -898,8 +912,8 @@ export interface Analysis {
 }
 export interface AnalyzeOutput {
   analysis: Analysis;
-  candidates: Candidate[]; // 按亏损期望从低到高
-  best: Candidate; // 推荐价（亏损期望最小那档）
+  candidates: Candidate[]; // 按距离惩罚后评分从低到高（无效档排最后）
+  best: Candidate; // 推荐价（距现价 2 倍波幅内、距离惩罚后评分最小那档）
   eff: Candidate; // 最终生效价：有可交易的手动价时是手动价那档，否则就是 best
   manual: Candidate | null; // 手动价那档（命中候选档时就是候选档本身，否则是按同口径现算的一档）
   curCand: Candidate;
@@ -1649,6 +1663,10 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
       stopPulledIn,
       pStop: 0,
       expLoss: 0,
+      // distAtr 按调整后的最终挂单价算；score 要等 expLoss 算完后在
+      // 候选比选前统一填（见下方 candList.forEach），先给占位值。
+      distAtr: atrAbs > 0 ? Math.abs(entry - cur) / atrAbs : 0,
+      score: Number.POSITIVE_INFINITY,
       silent: 1,
     };
   }
@@ -2086,13 +2104,22 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
     if (!c.r.valid) {
       c.r.pStop = 1;
       c.r.expLoss = c.r.stopAmount;
-      return;
+    } else {
+      c.r.silent = termFactor * radarProx(c.entry) * patFactor * tpFactor * liqFor(c.entry, c.r.stop).mult;
+      // 贝叶斯 v1 pStop 校准：sigmoid(logit(raw) + δ)，δ=0.848 修基础
+      // 先验低估（见 bayes.ts）；通知门①读校准后 pStop。
+      c.r.pStop = calibratePStop(clamp(c.r.pBase * c.r.factor * c.r.silent, 0.01, 0.85));
+      c.r.expLoss = c.r.stopAmount * c.r.pStop;
     }
-    c.r.silent = termFactor * radarProx(c.entry) * patFactor * tpFactor * liqFor(c.entry, c.r.stop).mult;
-    // 贝叶斯 v1 pStop 校准：sigmoid(logit(raw) + δ)，δ=0.848 修基础
-    // 先验低估（见 bayes.ts）；通知门①读校准后 pStop。
-    c.r.pStop = calibratePStop(clamp(c.r.pBase * c.r.factor * c.r.silent, 0.01, 0.85));
-    c.r.expLoss = c.r.stopAmount * c.r.pStop;
+    /* 距离惩罚评分（2026-12-19 用户报修「挂单价离当前价格太远」）：
+       旧口径只比亏损期望，挂得越远被止损概率越低、越容易胜出，等于
+       奖励够不着的远价单（GOOGL 做多挂单 276.28 距现价 281.92 约
+       4.7 倍波幅）。新口径 score = |expLoss| × (1 + 0.3 × distAtr)，
+       每远 1 倍波幅评分 ×1.3；distAtr 用引擎内同一 atrAbs
+       （现价 × atrPct / 100）与调整后的最终挂单价算。expLoss 本身
+       不变，方向比较仍比两边 best 的 expLoss。 */
+    c.r.distAtr = atrAbs > 0 ? Math.abs(c.entry - cur) / atrAbs : 0;
+    c.r.score = Math.abs(c.r.expLoss) * (1 + 0.3 * c.r.distAtr);
   });
   const tradable = candList.filter((c) => c.r.valid);
   if (!tradable.length) {
@@ -2107,11 +2134,23 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
         " USDC：请调小投入金额、调低杠杆，或把最多亏调大再算。",
     };
   }
-  let bestCand = tradable[0] as Candidate;
-  tradable.forEach((c) => {
+  /* 推荐价比选（2026-12-19 新口径）：只在距现价 2.0 倍波幅内的可交易
+     候选里按距离惩罚后评分 score 最小选（并列容差沿用旧口径换算到
+     score：差 ≤0.005 按并列、pStop 更低者胜）。超过 2.0 倍波幅的
+     候选不参与推荐，仍留在 candidates 列表里按 score 排序展示。
+     2.0 倍波幅内无可交易候选时（理论上现价档恒在内、不应发生）
+     回退到全部可交易候选按 score 选，不报错。手动挂单价不走这条
+     比选、不受上限与惩罚影响（见下方 manualCand）。 */
+  const withinCap = tradable.filter((c) => c.r.distAtr <= 2.0);
+  const pickPool = withinCap.length ? withinCap : tradable;
+  const pickRuleText = withinCap.length
+    ? "距现价 2 倍波幅内、亏损期望经距离惩罚（每远 1 倍波幅 ×1.3）后评分最小"
+    : "距现价 2 倍波幅内无可交易候选，回退到全部可交易候选里亏损期望经距离惩罚（每远 1 倍波幅 ×1.3）后评分最小";
+  let bestCand = pickPool[0] as Candidate;
+  pickPool.forEach((c) => {
     if (c === bestCand) return;
-    if (c.r.expLoss < bestCand.r.expLoss - 0.005) bestCand = c;
-    else if (Math.abs(c.r.expLoss - bestCand.r.expLoss) <= 0.005 && c.r.pStop < bestCand.r.pStop - 0.0005) bestCand = c;
+    if (c.r.score < bestCand.r.score - 0.005) bestCand = c;
+    else if (Math.abs(c.r.score - bestCand.r.score) <= 0.005 && c.r.pStop < bestCand.r.pStop - 0.0005) bestCand = c;
   });
   // 手动挂单价：用户自己定的价，可以不在候选档里。命中候选档就用那一档；
   // 没命中就按同一口径（evalCand + 静默证据层修正）现算一档。手动价可交易时
@@ -2134,6 +2173,10 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
         mc.r.pStop = calibratePStop(clamp(mc.r.pBase * mc.r.factor * mc.r.silent, 0.01, 0.85));
         mc.r.expLoss = mc.r.stopAmount * mc.r.pStop;
       }
+      // 手动价照常填 distAtr/score 供展示，但不受距离上限与惩罚影响：
+      // 可交易就生效，不参与也不被推荐价比选淘汰。
+      mc.r.distAtr = atrAbs > 0 ? Math.abs(mc.entry - cur) / atrAbs : 0;
+      mc.r.score = Math.abs(mc.r.expLoss) * (1 + 0.3 * mc.r.distAtr);
       manualCand = mc;
     }
   }
@@ -2217,9 +2260,11 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
         candList.length +
         " 个候选价（" +
         candDesc +
-        "）逐个按同一口径算了初始止损、被止损概率和亏损期望（明细见下方候选价对比），不设任何偏向现价的门槛比下来，现价 " +
+        "）逐个按同一口径算了初始止损、被止损概率、亏损期望和距离惩罚后评分（明细见下方候选价对比；推荐价按" +
+        pickRuleText +
+        "选，距现价超过 2 倍波幅的候选只列出、不参与推荐，手动定的价不受此限），比下来现价 " +
         fmtP(cur) +
-        " 本身就是最优（没有任何候选价的亏损期望比它更低，或与它并列——差不到 0.01 USDC 按并列算）：被止损概率 " +
+        " 本身就是推荐价：被止损概率 " +
         winPct +
         "%、亏损期望 -" +
         fmt2(expLoss) +
@@ -2234,24 +2279,30 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
           : "被止损概率基本相同（" + curPct + "% → " + winPct + "%）";
     const lossClause =
       dLoss >= 0.01
-        ? "亏损期望少 " + (dLoss >= 1 ? String(Math.round(dLoss)) : dLoss.toFixed(2)) + " USDC（哪怕只少一点也算，不设门槛）"
-        : "亏损期望与现价差不到 0.01 USDC、按并列处理，胜在被止损概率更低";
+        ? "亏损期望少 " + (dLoss >= 1 ? String(Math.round(dLoss)) : dLoss.toFixed(2)) + " USDC"
+        : dLoss <= -0.01
+          ? "亏损期望多 " + (-dLoss >= 1 ? String(Math.round(-dLoss)) : (-dLoss).toFixed(2)) + " USDC"
+          : "亏损期望与现价差不到 0.01 USDC、基本并列";
     logic.push(
       "挂单价：你要在现价附近开单，价由我定——把分散在现价有利一侧的 " +
         candList.length +
         " 个候选价（" +
         candDesc +
-        "）逐个按同一口径算了初始止损、被止损概率和亏损期望，最终选 " +
+        "）逐个按同一口径算了初始止损、被止损概率、亏损期望和距离惩罚后评分（推荐价按" +
+        pickRuleText +
+        "选，距现价超过 2 倍波幅的候选只列出、不参与推荐，手动定的价不受此限），最终选 " +
         fmtP(entry) +
         "（" +
         effCand.label +
-        "）：在这个价开单比在现价 " +
+        "，距现价 " +
+        effCand.r.distAtr.toFixed(2) +
+        " 倍波幅）：在这个价开单比在现价 " +
         fmtP(cur) +
         " 开单" +
         probClause +
         "，" +
         lossClause +
-        "，投入产出比最好，所以挂这个价、不按现价开（全部候选价的逐项明细见下方候选价对比）。",
+        "，所以挂这个价、不按现价开（全部候选价的逐项明细见下方候选价对比）。",
     );
   }
   if (!curCand.r.valid) {
@@ -2363,18 +2414,20 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
       " 根收盘直接发撤单通知，按市价平仓走人，不等止损被扫。",
   );
 
-  const sortedCands = candList.slice().sort((a, b) => a.r.expLoss - b.r.expLoss || a.r.pStop - b.r.pStop);
-  // 基本并列判定：可交易候选里亏损期望最小的两档差距 <1 USDC 时，最优项旁注明，
-  // 免得「亏损期望最小」被误读成明显更优。只用精确值算，公式本身不变。
-  const validExps = sortedCands
-    .filter((c) => c.r.valid)
-    .map((c) => c.r.expLoss)
-    .sort((a, b) => a - b);
-  const [tieE0, tieE1] = validExps;
-  const tieGap = tieE0 !== undefined && tieE1 !== undefined ? tieE1 - tieE0 : null;
+  /* 候选列表按距离惩罚后评分升序（无效档排最后、档内再按评分）；
+     超过 2 倍波幅的候选照常列出，只是没参与推荐价比选。 */
+  const sortedCands = candList
+    .slice()
+    .sort((a, b) =>
+      a.r.valid !== b.r.valid ? (a.r.valid ? -1 : 1) : a.r.score - b.r.score || a.r.pStop - b.r.pStop,
+    );
+  // 基本并列判定：参与比选的候选里，推荐价与评分最接近的另一档差距
+  // <1 USDC 时在 ★ 旁注明，免得「评分最小」被误读成明显更优。
+  const rivalScores = pickPool.filter((c) => c !== bestCand).map((c) => c.r.score);
+  const tieGap = rivalScores.length ? Math.min.apply(null, rivalScores) - bestCand.r.score : null;
   const tieNote =
     tieGap !== null && tieGap < 1
-      ? "（与最接近的候选差距 " + tieGap.toFixed(2) + " USDC，基本并列）"
+      ? "（与最接近的候选评分差距 " + tieGap.toFixed(2) + " USDC，基本并列）"
       : "";
   const resultText =
     "挂单价格：" +
@@ -2423,7 +2476,7 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
     "）\n" +
     "候选价对比（" +
     (dir === "long" ? "做多" : "做空") +
-    "，按亏损期望从低到高）：\n" +
+    "，按距离惩罚后评分从低到高；评分 = 亏损期望 ×（1 + 0.3 × 距现价倍波幅），距现价超过 2 倍波幅的不参与推荐）：\n" +
     sortedCands
       .map(
         (c) =>
@@ -2433,7 +2486,7 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
           "（" +
           c.label +
           (c === curCand ? "，现价" : "") +
-          (c === bestCand ? "，★ 亏损期望最小" + tieNote : "") +
+          (c === bestCand ? "，★ 推荐价（" + pickRuleText + "）" + tieNote : "") +
           (c === manualCand ? "，挂单价框当前值" : "") +
           "）：初始止损 " +
           (c.r.valid ? fmtP(c.r.stop) : "—") +
@@ -2451,7 +2504,11 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
           (c.r.pStop * 100).toFixed(2) +
           "%，亏损期望 -" +
           fmt2(c.r.expLoss) +
-          " USDC",
+          " USDC，距现价 " +
+          c.r.distAtr.toFixed(2) +
+          " 倍波幅，距离惩罚后评分 " +
+          fmt2(c.r.score) +
+          (c.r.valid && c.r.distAtr > 2.0 ? "（超过 2 倍波幅，不参与推荐）" : ""),
       )
       .join("\n") +
     (manualCand && !sortedCands.includes(manualCand)
@@ -2474,7 +2531,9 @@ export function analyzeCore(inp: AnalyzeInput): AnalyzeOutput | { error: string 
         (manualCand.r.pStop * 100).toFixed(2) +
         "%，亏损期望 -" +
         fmt2(manualCand.r.expLoss) +
-        " USDC"
+        " USDC，距现价 " +
+        manualCand.r.distAtr.toFixed(2) +
+        " 倍波幅（手动价不受距离上限与惩罚影响）"
       : "") +
     "\n" +
     "简要逻辑：\n" +
