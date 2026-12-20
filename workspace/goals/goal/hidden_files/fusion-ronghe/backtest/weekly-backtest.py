@@ -30,7 +30,8 @@ hidden_files/fusion-ronghe/factor_weights.json（setFactorWeights 同步写的
 - Brier 增益：去掉该因子（pStop ÷ mult）后 Brier 的变化，>0 表示该因子有帮助。
 - 时间衰减加权（2026-12-06 用户定版）：样本权重 = 0.5^(age_days/14)，半衰期 14 天；
   越新的样本权重越高，老样本权重衰减。Brier、整体校准与各因子命中率都按权重算。
-  当前样本只有 12-04→12-06 两天，衰减几乎不起作用，这是正常的。
+- 固定乘数（2026-12-20 修）：不在权重表里的已计入乘数（如贝叶斯校准 δ）
+  不参与权重调整，但重算概率时必须乘回，否则守门比较失真。
 - 样本外（OOS）硬门（2026-12-06 用户定版）：已分胜负样本按时间先后对半切，前一半
   拟合、后一半测试；新权重只有在 OOS 的 Brier 上优于旧权重才采纳，否则保持旧权重。
   教训：2026-12-06 当晚 in-sample 守门 0.1567→0.1553 看着通过，但 OOS 0.1191→0.1200
@@ -165,14 +166,22 @@ def main():
         cand = a[rec]
         facs = {}
         pbase = None
+        # 固定乘数：不在 FACTOR_KEYS 里的已计入乘数（如 2026-12-13 起的
+        # 「贝叶斯校准（贝叶斯 v1）」δ 校准）。它不参与权重调整，但重算
+        # basePStop 时必须乘回去，否则候选概率系统性偏低、守门失真
+        # （2026-12-20 实测：168 条带校准乘数全部重算偏差，候选 Brier
+        # 被假报为 0.2545，含校准重算为 0.2337）。
+        fixed_mult = 1.0
         for f in cand.get("factors", []):
             if f["name"] == "基础概率（带漂移首达模型）":
                 try:
                     pbase = float(str(f["value"]).rstrip("%")) / 100.0
                 except (TypeError, ValueError):
                     pbase = None
-            else:
+            elif f["name"] in FACTOR_KEYS:
                 facs[f["name"]] = (f.get("mult"), bool(f.get("counted")))
+            elif f.get("counted") and f.get("mult") is not None:
+                fixed_mult *= float(f["mult"])
         if pbase is None:
             continue
         rows.append({
@@ -181,7 +190,7 @@ def main():
             "entry": c["recEntry"], "stop": c["recStop"], "be": c["recBreakeven"],
             "basePStop": c["basePStop"], "recPStop": c.get("recPStop"),
             "signalFactor": c.get("signalFactor"),
-            "pbase": pbase, "factors": facs,
+            "pbase": pbase, "factors": facs, "fixed_mult": fixed_mult,
         })
     print(f"解析判定: {len(rows)} 条（全部带 anaJson 与 rec*）")
     print(f"旧权重：{json.dumps(w_old, ensure_ascii=False)}")
@@ -189,7 +198,7 @@ def main():
     # 一致性校验：pBase × Πmults（存量 mult 已含旧权重）应等于 basePStop
     bad = 0
     for r in rows:
-        prod = r["pbase"]
+        prod = r["pbase"] * r["fixed_mult"]
         for k in FACTOR_KEYS:
             m, counted = r["factors"].get(k, (None, False))
             if counted and m is not None:
@@ -336,7 +345,7 @@ def main():
 
     # 全局 Brier 守门：基线 = 旧权重（记录的 basePStop）；候选须先还原 raw 再乘新权重
     def pstop_with_weights(r, wmap):
-        p = r["pbase"]
+        p = r["pbase"] * r["fixed_mult"]
         for k in FACTOR_KEYS:
             m, counted = r["factors"].get(k, (None, False))
             if counted and m is not None:
@@ -360,8 +369,9 @@ def main():
                 for k in FACTOR_KEYS:
                     proposal[k]["w_new"] = w_old[k]
                     proposal[k]["reason"] += "；全局Brier变差，revert 不调整"
+                gate_note = (f"候选权重 Brier {b_old:.4f} → {b_new:.4f} 变差，"
+                             f"减半后 {b_half:.4f} 仍差，全部 revert，权重不变")
                 b_new = b_old
-                gate_note = f"新权重 Brier {b_new:.4f} 变差，减半仍差，全部 revert"
                 print("  仍变差：全部 revert，权重不变")
             else:
                 for k in FACTOR_KEYS:
@@ -474,8 +484,7 @@ def main():
         lines.append(f"- 整体校准（衰减加权）：平均预测被止损概率 {mp*100:.1f}% vs 实际止损率 {mr*100:.1f}%"
                      f"（base 先验水平偏差权重修不了，见干跑报告 §3）。")
         lines.append(f"- 时间衰减：半衰期 {HALF_LIFE_DAYS:.0f} 天，权重 = 0.5^(样本天数/{HALF_LIFE_DAYS:.0f})；"
-                     f"已分胜负 {len(resolved)} 条，有效样本量 n_eff={n_eff_all}。"
-                     f"当前样本只有 12-04→12-06 两天，衰减几乎不起作用，这是正常的。")
+                     f"已分胜负 {len(resolved)} 条，有效样本量 n_eff={n_eff_all}。")
         lines.append(f"- 全局 Brier 守门：{gate_note}。")
         lines.append(f"- OOS 硬门：{oos_note}。")
         lines.append("- 教训（2026-12-06）：in-sample 守门通过不等于更好，OOS 未通过时权重不采纳。")

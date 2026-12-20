@@ -142,8 +142,9 @@ def main():
         "recommendation": rec_note,
         "limitations": [
             "只能看到已触发的信号，量不到漏报（false negative）。",
-            "样本只有 12-04→12-06 两天、全是暴跌市，档位结论只适合这一种行情。",
-            "本轮样本量比最低 1.03，量比 0.8 与 1.0 两档无区分度。",
+            f"可回放 {len(rows)} 条、排除 {len(excluded)} 条（缺确认根数等触发量度）；"
+            "贝叶斯 v1 后记录普遍缺确认根数，网格结论主要来自旧触发器样本，"
+            "不代表当前后验触发器。",
         ],
     }
     os.makedirs(OUT_DIR, exist_ok=True)
