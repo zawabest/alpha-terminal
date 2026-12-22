@@ -86,3 +86,7 @@
 /hooks/scripts/btc_15m_low.sh
 /hooks/scripts/btc_below_77141.sh
 /hooks/scripts/btc_trigger_watch.sh
+
+# 分发入口科普文与框架笔记：个人写作、尚未决定是否发表，不属投研终端，不入库存（公开库）
+/workspace/goals/goal/files/你花的每一笔钱都在为入口和信任付费.md
+/workspace/goals/goal/files/分发入口与信用保证费框架.md
