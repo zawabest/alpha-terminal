@@ -40,9 +40,9 @@ from collections import OrderedDict
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
-BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-19')
+BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-23')
 SRC = BASE / 'events.md'
-OUT_V = BASE / 'infographic_20261219_v19.png'
+OUT_V = BASE / 'infographic_20261223_v23.png'
 OUT_C = BASE / 'infographic.png'
 REG = '/home/hatch/.fonts/static/NotoSansSC-Regular.otf'
 BOLD = '/home/hatch/.fonts/static/NotoSansSC-Bold.otf'
@@ -172,7 +172,7 @@ DIRECTIONS = [
     ('Costco', [('COST', '利多'), ('消费股', '利多')]),
     ('Colossus', [('电力股', '利多'), ('数据中心', '利多')]),
     ('罗素', [('美股', '利多')]),
-    ('纳斯达克 100', [('美股', '中性'), ('AI股', '利多')]),
+    ('纳斯达克 100', [('美股', '利多'), ('AI股', '利空')]),
     ('拨款到期', [('美股', '利多'), ('2Y', '利多')]),
     ('Warren', [('NVDA', '利空'), ('AI股', '利空')]),
     ('Oracle', [('ORCL', '利多'), ('AI股', '利多')]),
@@ -196,6 +196,11 @@ DIRECTIONS = [
     ('日本央行', [('日元', '利空'), ('美股', '利多')]),
     ('周度期权到期', [('BTC', '利空'), ('ETH', '中性')]),
     ('四巫日', [('美股', '利多')]),
+    ('众议院表决', [('NVDA', '利空'), ('AI股', '利空')]),
+    ('谘商会', [('美股', '利空'), ('消费股', '利空')]),
+    ('20 年期国债拍卖', [('美债', '利多'), ('美股', '中性')]),
+    ('PJM 2029/30 容量拍卖结果公布', [('电力股', '利多'), ('数据中心', '利空')]),
+    ('Eisenkot 首次会晤', [('油价', '中性'), ('黄金', '中性')]),
 ]
 
 # Expected (not yet published) direction, one-to-one onto assets, based on
@@ -388,6 +393,24 @@ DIRECTIONS = [
 # weekly +6% -> expected oil stays bullish, gold neutral. Ukraine:
 # next Abu Dhabi round possible after New Year, Peskov says truce
 # excludes Black Sea.
+# 2026-12-21 round (Mon, window rolls to 2026-12-21 ~ 2027-01-01):
+# 12-14~12-20 published rows dropped, no published rows remain.
+# Starship Flight 16 scrubbed ET 12-20 (ground propellant leak),
+# retry ET 12-21 16:00 = BJ 12-22 05:00. New rows: House chip
+# export-control vote, Trump-Eisenkot, Cook speech, Colossus 3
+# appeal deadline, 2/5/7yr auctions, Ohio HB 176 deadline, FOMC
+# minutes BJ 12-31 03:00, New Year ceasefire, year-end session,
+# Deribit Jan-1 weekly, New Year closure. Deribit quarterly max
+# pain updated $62k. Iran/Ukraine continuous rows updated 12-21.
+# 2026-12-23 round (Wed, window 12-21 ~ 2027-01-01): 5 rows newly
+# published (Conf Board Dec 92.2 vs cons ~101.8, expectations 73.8 <80
+# -> bearish both; 20Y reopening 5.440%, tail +0.1bp, BTC 2.80 ->
+# bonds bullish, stocks neutral; Ship 43 caught ET 12-22 14:46, first
+# double catch -> SPCX bullish via existing SPCX key; PJM cleared at
+# cap $337.83, shortfall 16,313MW -> power bullish, data center
+# bearish; Trump-Eisenkot held ET 12-22 17:00 ~75min closed, no strike
+# or deal announced -> neutral both). Trump hesitation on S.6088
+# ('we'll see', pocket-veto clock) flips signing expected to bullish.
 EXPECTED_DIRECTIONS = [
     ('PJM 2029/30 容量拍卖竞价截止', [('电力股', '利多'), ('数据中心', '利空')]),
     ('PJM 2029/30 容量拍卖结果公布', [('电力股', '利多'), ('数据中心', '利空')]),
@@ -395,13 +418,23 @@ EXPECTED_DIRECTIONS = [
     ('季度期权到期', [('BTC', '利多'), ('ETH', '利多')]),
     ('美-伊', [('油价', '利多'), ('黄金', '中性')]),
     ('美俄乌', [('油价', '利空'), ('黄金', '利空')]),
-    ('指数调仓生效', [('美股', '中性'), ('AI股', '中性')]),
-    ('Starship', [('SPCX', '中性'), ('美股', '中性')]),
     ('谘商会', [('美股', '中性'), ('消费股', '中性')]),
     ('20 年期国债', [('美债', '利空'), ('美股', '中性')]),
     ('PCE', [('美股', '利空'), ('2Y', '利空')]),
     ('提前收盘', [('美股', '中性')]),
     ('圣诞节休市', [('美股', '中性')]),
+    ('Eisenkot', [('油价', '利多'), ('黄金', '中性')]),
+    ('Colossus 3', [('SPCX', '利空'), ('数据中心', '利空')]),
+    ('2 年期与 5 年期', [('美债', '利空'), ('美股', '中性')]),
+    ('7 年期国债', [('美债', '利空'), ('美股', '中性')]),
+    ('HB 176', [('电力股', '中性'), ('数据中心', '利空')]),
+    ('会议纪要', [('美股', '利空'), ('2Y', '利空')]),
+    ('最后交易日', [('美股', '中性')]),
+    ('周度期权到期（元旦）', [('BTC', '中性'), ('ETH', '中性')]),
+    ('元旦休市', [('美股', '中性')]),
+    ('Ship 43 塔架回收', [('SPCX', '利多'), ('美股', '中性')]),
+    ('Trump 是否签署', [('NVDA', '利多'), ('AI股', '利多')]),
+    ('Cook 免职审查报告', [('美股', '利空'), ('2Y', '利空')]),
 ]
 
 def norm(s):
@@ -487,7 +520,7 @@ FONTS = {'cell': f_cell, 'dir': f_dir, 'exp': f_exp}
 y = MARGIN
 # M3 大标题层级：标题直接落在 surface 上，不套面板（与雷达 v11 一致）
 d.text((MARGIN + 18, y + 14), '投研终端｜事件日历', font=f_title, fill=TEXT)
-d.text((MARGIN + 18, y + 104), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-19 07:46  ｜  窗口：2026-12-14 ~ 2026-12-25  ｜  日期与时间均为北京时间',
+d.text((MARGIN + 18, y + 104), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-23 07:46  ｜  窗口：2026-12-21 ~ 2027-01-01  ｜  日期与时间均为北京时间',
        font=f_sub, fill=MUTED)
 y += TITLE_H + 24
 # column header band: left edge MARGIN+18, right W-MARGIN-6（色带左右留边，防盖边）

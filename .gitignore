@@ -66,9 +66,10 @@
 /workspace/goals/goal/files/cpi-scenario-table/
 /workspace/goals/goal/files/five-state-data-center-moratorium-table/
 
-# 非投研终端空间：音乐播放器与薅羊毛不属投研终端，不入库存
+# 非投研终端空间：音乐播放器、薅羊毛与海淘助手不属投研终端，不入库存
 /workspace/ts-spaces/gdyin-le-tai-wang-luo-bo-fang-qi/
 /workspace/ts-spaces/hao-yang-mao-kong-jian/
+/workspace/ts-spaces/dai-gou-ji-hui-jian-kong/
 
 # Asendia 物流 hook：已停用，与投研终端无关，不入库存
 /hooks/definitions/asendia-ahoy14suxfh4.json
