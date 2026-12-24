@@ -40,9 +40,9 @@ from collections import OrderedDict
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
-BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-23')
+BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-24')
 SRC = BASE / 'events.md'
-OUT_V = BASE / 'infographic_20261223_v23.png'
+OUT_V = BASE / 'infographic_20261224_v24.png'
 OUT_C = BASE / 'infographic.png'
 REG = '/home/hatch/.fonts/static/NotoSansSC-Regular.otf'
 BOLD = '/home/hatch/.fonts/static/NotoSansSC-Bold.otf'
@@ -201,6 +201,8 @@ DIRECTIONS = [
     ('20 年期国债拍卖', [('美债', '利多'), ('美股', '中性')]),
     ('PJM 2029/30 容量拍卖结果公布', [('电力股', '利多'), ('数据中心', '利空')]),
     ('Eisenkot 首次会晤', [('油价', '中性'), ('黄金', '中性')]),
+    ('PCE', [('美股', '利多'), ('2Y', '利空')]),
+    ('中美贸易停火延期', [('美股', '利多'), ('AI股', '利多')]),
 ]
 
 # Expected (not yet published) direction, one-to-one onto assets, based on
@@ -411,6 +413,10 @@ DIRECTIONS = [
 # bearish; Trump-Eisenkot held ET 12-22 17:00 ~75min closed, no strike
 # or deal announced -> neutral both). Trump hesitation on S.6088
 # ('we'll see', pocket-veto clock) flips signing expected to bullish.
+# 2026-12-24 round (Thu, window 12-21 ~ 2027-01-01): PCE/GDP published
+# (core PCE y/y 3.4% hot, m/m +0.2% in line, GDP 4.3% held; stocks rose
+# +0.82% -> stocks bullish, 2Y bearish as yields climbed); new row
+# US-China Busan truce extended 6m to 2027-07-10 -> bullish both.
 EXPECTED_DIRECTIONS = [
     ('PJM 2029/30 容量拍卖竞价截止', [('电力股', '利多'), ('数据中心', '利空')]),
     ('PJM 2029/30 容量拍卖结果公布', [('电力股', '利多'), ('数据中心', '利空')]),
@@ -520,7 +526,7 @@ FONTS = {'cell': f_cell, 'dir': f_dir, 'exp': f_exp}
 y = MARGIN
 # M3 大标题层级：标题直接落在 surface 上，不套面板（与雷达 v11 一致）
 d.text((MARGIN + 18, y + 14), '投研终端｜事件日历', font=f_title, fill=TEXT)
-d.text((MARGIN + 18, y + 104), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-23 07:46  ｜  窗口：2026-12-21 ~ 2027-01-01  ｜  日期与时间均为北京时间',
+d.text((MARGIN + 18, y + 104), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-24 07:46  ｜  窗口：2026-12-21 ~ 2027-01-01  ｜  日期与时间均为北京时间',
        font=f_sub, fill=MUTED)
 y += TITLE_H + 24
 # column header band: left edge MARGIN+18, right W-MARGIN-6（色带左右留边，防盖边）
