@@ -40,9 +40,9 @@ from collections import OrderedDict
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
-BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-24')
+BASE = Path('/home/hatch/workspace/goals/goal/hidden_files/events/2026-12-26')
 SRC = BASE / 'events.md'
-OUT_V = BASE / 'infographic_20261224_v24.png'
+OUT_V = BASE / 'infographic_20261226_v26.png'
 OUT_C = BASE / 'infographic.png'
 REG = '/home/hatch/.fonts/static/NotoSansSC-Regular.otf'
 BOLD = '/home/hatch/.fonts/static/NotoSansSC-Bold.otf'
@@ -170,7 +170,7 @@ DIRECTIONS = [
     ('CPI', [('美股', '利空'), ('2Y', '利空')]),
     ('台积电', [('TSM', '利多'), ('AI股', '利多')]),
     ('Costco', [('COST', '利多'), ('消费股', '利多')]),
-    ('Colossus', [('电力股', '利多'), ('数据中心', '利多')]),
+    ('Colossus', [('SPCX', '利空'), ('数据中心', '利空')]),
     ('罗素', [('美股', '利多')]),
     ('纳斯达克 100', [('美股', '利多'), ('AI股', '利空')]),
     ('拨款到期', [('美股', '利多'), ('2Y', '利多')]),
@@ -203,6 +203,10 @@ DIRECTIONS = [
     ('Eisenkot 首次会晤', [('油价', '中性'), ('黄金', '中性')]),
     ('PCE', [('美股', '利多'), ('2Y', '利空')]),
     ('中美贸易停火延期', [('美股', '利多'), ('AI股', '利多')]),
+    ('圣诞停火', [('油价', '利空'), ('黄金', '利空')]),
+    ('提前收盘', [('美股', '利多')]),
+    ('季度期权到期', [('BTC', '利多'), ('ETH', '利多')]),
+    ('圣诞节休市', [('美股', '中性')]),
 ]
 
 # Expected (not yet published) direction, one-to-one onto assets, based on
@@ -417,18 +421,33 @@ DIRECTIONS = [
 # (core PCE y/y 3.4% hot, m/m +0.2% in line, GDP 4.3% held; stocks rose
 # +0.82% -> stocks bullish, 2Y bearish as yields climbed); new row
 # US-China Busan truce extended 6m to 2027-07-10 -> bullish both.
+# 2026-12-25 round (Fri, window 12-21 ~ 2027-01-01): Christmas ceasefire
+# day 1 broadly held, no deep strikes, mutual frontline violation claims
+# -> oil/gold bearish; Christmas Eve early close S&P +0.71% to 7430.93
+# -> stocks bullish; Colossus 3 appeals filed 12-22/23, supervisors'
+# hearing within 60 days -> SPCX/data center bearish. Trump 12-24 said
+# he will sign S.6088, no veto; chips slipped (SOX -0.90%) -> signing
+# expected flipped to NVDA/AI bearish. Deribit quarterly OI ~195k BTC.
+# 2026-12-26 round (Sat, window 12-21 ~ 2027-01-01): Deribit quarterly
+# settled BTC $49,697.15 (max pain $60k missed by ~17%, calls >=$50k
+# worthless; BTC briefly >$50k first since 12-10, ETH $1,572.20) ->
+# BTC/ETH bullish on price; Christmas closure, crypto rose (BTC +1.5%
+# ~$49,774) -> stocks neutral; Christmas ceasefire ended BJ 12-26
+# 05:01 broadly held, mutual violation claims, Russian ballistic
+# strike on Kyiv right after expiry. S.6088 still unsigned as of
+# ET 12-25, China commerce ministry repeated countermeasure threat.
+# Ohio HB 176 presented 12-21, deadline ~01-01 (row moved to 01-01).
+# Jan hike pricing ~85%. Deribit Jan-1 OI ~$0.82bn, max pain $47k.
 EXPECTED_DIRECTIONS = [
     ('PJM 2029/30 容量拍卖竞价截止', [('电力股', '利多'), ('数据中心', '利空')]),
     ('PJM 2029/30 容量拍卖结果公布', [('电力股', '利多'), ('数据中心', '利空')]),
     ('密歇根', [('美股', '利多'), ('消费股', '利多')]),
-    ('季度期权到期', [('BTC', '利多'), ('ETH', '利多')]),
     ('美-伊', [('油价', '利多'), ('黄金', '中性')]),
     ('美俄乌', [('油价', '利空'), ('黄金', '利空')]),
     ('谘商会', [('美股', '中性'), ('消费股', '中性')]),
     ('20 年期国债', [('美债', '利空'), ('美股', '中性')]),
     ('PCE', [('美股', '利空'), ('2Y', '利空')]),
     ('提前收盘', [('美股', '中性')]),
-    ('圣诞节休市', [('美股', '中性')]),
     ('Eisenkot', [('油价', '利多'), ('黄金', '中性')]),
     ('Colossus 3', [('SPCX', '利空'), ('数据中心', '利空')]),
     ('2 年期与 5 年期', [('美债', '利空'), ('美股', '中性')]),
@@ -439,7 +458,7 @@ EXPECTED_DIRECTIONS = [
     ('周度期权到期（元旦）', [('BTC', '中性'), ('ETH', '中性')]),
     ('元旦休市', [('美股', '中性')]),
     ('Ship 43 塔架回收', [('SPCX', '利多'), ('美股', '中性')]),
-    ('Trump 是否签署', [('NVDA', '利多'), ('AI股', '利多')]),
+    ('Trump 是否签署', [('NVDA', '利空'), ('AI股', '利空')]),
     ('Cook 免职审查报告', [('美股', '利空'), ('2Y', '利空')]),
 ]
 
@@ -526,7 +545,7 @@ FONTS = {'cell': f_cell, 'dir': f_dir, 'exp': f_exp}
 y = MARGIN
 # M3 大标题层级：标题直接落在 surface 上，不套面板（与雷达 v11 一致）
 d.text((MARGIN + 18, y + 14), '投研终端｜事件日历', font=f_title, fill=TEXT)
-d.text((MARGIN + 18, y + 104), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-24 07:46  ｜  窗口：2026-12-21 ~ 2027-01-01  ｜  日期与时间均为北京时间',
+d.text((MARGIN + 18, y + 104), '本周一至下周五红色重要事件 · 按天分组  ｜  执行：北京时间 2026-12-26 07:46  ｜  窗口：2026-12-21 ~ 2027-01-01  ｜  日期与时间均为北京时间',
        font=f_sub, fill=MUTED)
 y += TITLE_H + 24
 # column header band: left edge MARGIN+18, right W-MARGIN-6（色带左右留边，防盖边）
